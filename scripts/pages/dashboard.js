@@ -1082,19 +1082,18 @@ function openFocusAsk(then) {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  window.hideAppLoader?.();     /* the panels have their own placeholders */
+  /* read alongside the sign-in and due-bill check; if a bill is logged, these are read again */
+  warmReads(TransactionStore.getAll(), AccountStore.getAll(), SubscriptionStore.getAll());
   let user;
   try {
     user = await SupaAuth.requireAuth();
   } catch (err) {
     console.error('Auth error:', err);
-    window.hideAppLoader?.();   /* reveal the page rather than hang on the loader */
     return;
   }
-  if (!user) return;            /* requireAuth redirected to login — keep the loader up */
+  if (!user) return;            /* requireAuth redirected to login */
 
-  /* start the lists now, alongside the settings they're shown with */
-  warmReads(TransactionStore.getAll(), AccountStore.getAll(), SubscriptionStore.getAll());
-  window.hideAppLoader?.();     /* the panels have their own placeholders */
   /* Quick-log hours widget — refresh the dashboard after a shift is logged. */
   QuickLog?.init({ onLogged: () => initDashboard() }).catch(console.error);
 

@@ -441,10 +441,10 @@ function setText(id, val) {
 
 /* ---- init ---- */
 document.addEventListener('DOMContentLoaded', async () => {
+  /* read alongside the sign-in and due-bill check; if a bill is logged, these are read again */
+  warmReads(SubscriptionStore.getAll(), TransactionStore.getAll());
   const user = await SupaAuth.requireAuth();
   if (!user) return;
-
-  warmReads(SubscriptionStore.getAll(), TransactionStore.getAll());
 
   /* The page ships first-paint placeholders (see subscriptions.html); if the
      load fails they'd shimmer forever, so settle them in the catch. */

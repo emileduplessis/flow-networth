@@ -303,9 +303,10 @@ function showSaveSuccess() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  /* read alongside the sign-in and due-bill check; if a bill is logged, these are read again */
+  warmReads(AccountStore.getAll());
   const user = await SupaAuth.requireAuth();
   if (!user) return;
-  warmReads(AccountStore.getAll());
   await SettingsStore.hydrateLocalDefaults();   /* pull synced default account */
   try { await BudgetStore.load(); } catch (_) {}   /* for the add-time budget hint */
   /* Set currency prefix */

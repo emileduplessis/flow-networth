@@ -1234,9 +1234,10 @@ async function renderPage() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  /* read alongside the sign-in and due-bill check; if a bill is logged, these are read again */
+  warmReads(ShiftStore.getAll(), PayoutStore.getAll(), JobStore.getAll(), AccountStore.getAll());
   const user = await SupaAuth.requireAuth();
   if (!user) return;
-  warmReads(ShiftStore.getAll(), PayoutStore.getAll(), JobStore.getAll(), AccountStore.getAll());
   await SettingsStore.hydrateLocalDefaults();   /* pull synced job/account defaults */
   _goal = ShiftStore.getGoal();
   try {

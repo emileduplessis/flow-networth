@@ -249,6 +249,8 @@ function setValue(id, val) { const el = document.getElementById(id); if (el) el.
 function capitalize(str)   { return str ? str[0].toUpperCase() + str.slice(1) : ''; }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  /* read alongside the sign-in and due-bill check; if a bill is logged, these are read again */
+  warmReads(TransactionStore.getAll(), AccountStore.getAll());
   const user = await SupaAuth.requireAuth();
   if (!user) return;
   setupAccountsToggle();          /* apply saved collapsed/expanded state before data loads */

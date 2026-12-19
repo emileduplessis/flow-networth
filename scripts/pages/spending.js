@@ -172,6 +172,8 @@ async function renderSpending() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  /* read alongside the sign-in and due-bill check; if a bill is logged, these are read again */
+  warmReads(TransactionStore.getAll());
   const user = await SupaAuth.requireAuth();
   if (!user) return;
 

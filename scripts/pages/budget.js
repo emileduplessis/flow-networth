@@ -269,13 +269,13 @@ function setText(id, text) {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  currentMonth = getMonthKey();
+  /* read alongside the sign-in and due-bill check; if a bill is logged, these are read again */
+  warmReads(loadMonthData(currentMonth), getRecommendations(currentMonth));
   const user = await SupaAuth.requireAuth();
   if (!user) return;
 
-  currentMonth = getMonthKey();
-
   try {
-    warmReads(loadMonthData(currentMonth), getRecommendations(currentMonth));
     await BudgetStore.load();
     await renderBudgetPage();
   } catch (err) {
