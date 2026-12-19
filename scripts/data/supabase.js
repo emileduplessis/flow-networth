@@ -308,9 +308,17 @@ const SupaAuth = {
      (Name kept from when signed-out visitors were sent to /login.) */
   async requireAuth() {
     const session = await this._session();
-    if (!session) return this.GUEST_USER;
+    if (!session) { await this._autoLogSubscriptions(); return this.GUEST_USER; }
     await this.ensureMigrated();
+    await this._autoLogSubscriptions();
     return session.user;
+  },
+
+  /* Log any subscription bills that came due since the last visit, before the
+     page reads its data, so balances and net worth already include them. */
+  async _autoLogSubscriptions() {
+    if (typeof SubscriptionStore === 'undefined') return;
+    try { await SubscriptionStore.autoLogDue(); } catch (_) {}
   },
 
   async getUser() {
