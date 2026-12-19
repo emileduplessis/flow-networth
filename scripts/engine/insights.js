@@ -19,7 +19,11 @@ const InsightsEngine = {
      - `recurring` is the known scheduled items (active subscriptions),
        expanded across the horizon by their frequency.
 
-     opts: { horizonDays=30, lookbackDays=90, recurring=[], asOf=new Date(), band=1 }
+     opts: { horizonDays=30, lookbackDays=90, recurring=[], asOf=new Date(), band=1,
+             historyStart=first transaction date }
+     `historyStart` (YYYY-MM-DD) is when tracking began. Pass it when
+     `transactions` is one account's subset: otherwise a lone recent transfer
+     would be read as that account's whole history and wildly extrapolated.
      Returns points[0..horizon] plus a summary (end balance, low point,
      below-zero detection, basis). */
   forecastBalance(transactions, accounts, opts = {}) {
@@ -29,6 +33,7 @@ const InsightsEngine = {
       recurring    = [],
       asOf         = new Date(),
       band         = 1,
+      historyStart = null,
     } = opts;
 
     const SE = (typeof SummaryEngine !== 'undefined')
@@ -48,7 +53,7 @@ const InsightsEngine = {
 
     /* elapsed days of real history (so a young account doesn't overstate the
        per-day run-rate), capped at the lookback window */
-    const firstDate = transactions.length ? transactions.map(t => t.date).sort()[0] : todayStr;
+    const firstDate = historyStart ? historyStart : transactions.length ? transactions.map(t => t.date).sort()[0] : todayStr;
     const ageDays   = Math.round((today - startOfDay(new Date(firstDate + 'T00:00:00'))) / DAY);
     const elapsed   = Math.max(1, Math.min(lookbackDays, ageDays || 1));
 
@@ -58,7 +63,8 @@ const InsightsEngine = {
     const dailyNet = {};
     let windowNet = 0, sampleCount = 0;
     transactions.forEach(t => {
-      if (t.date < lookbackStart || t.date > todayStr || isSub(t)) return;
+      /* exclusive start: exactly lookbackDays calendar days, today included */
+      if (t.date <= lookbackStart || t.date > todayStr || isSub(t)) return;
       let eff = 0;
       if (t.type === 'income')       eff =  t.amount;
       else if (t.type === 'expense') eff = -t.amount;

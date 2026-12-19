@@ -123,9 +123,9 @@ async function initDashboard() {
   if (ycEl)  ycEl.style.color  = longNet  >= 0 ? 'var(--color-income)' : 'var(--color-expense)';
   if (ndcEl) ndcEl.style.color = shortNet >= 0 ? 'var(--color-income)' : 'var(--color-expense)';
 
-  /* Balance / net-worth chart — drawn by renderBalanceChart, which can be
-     re-run on its own when the Cash/Net-worth toggle or range changes (or once
-     the crypto snapshot arrives). It reads the latest data from here. */
+  /* Projected balance — drawn by renderBalanceChart, which can be re-run on its
+     own when the mode, account or period changes (or once the crypto snapshot
+     arrives). It reads the latest data from here. */
   _lastDashData = { allTx, accounts, subs };
   await renderBalanceChart();
 
@@ -144,23 +144,74 @@ async function initDashboard() {
   await renderRecentTransactions(allTx.slice(0, RECENT_TX_COUNT));
 }
 
-/* ---- Balance vs. Net-worth chart -------------------------------------------
-   "Cash" draws the running cash balance + the dashed cash-flow forecast (as
-   before). "Net worth" adds crypto value to each historical point: current
-   holdings × the coin's interpolated historical price. Holdings are assumed
-   constant — read-only wallets only expose today's balance — which the on-card
-   note discloses. The crypto toggle only appears once a wallet exists. */
+/* ---- Projected balance panel -----------------------------------------------
+   "Net worth" is everything: all accounts + crypto. "Account" is one chosen
+   account. Both draw the real balance over the selected period, then a dashed
+   projection: the trend WITHIN that period, carried on from today's balance
+   for the same length of time.
+   Crypto history is current holdings × the coin's historical price (read-only
+   wallets only expose today's balance) and is held flat in the projection; the
+   on-card note discloses both. */
 let _lastDashData = null;
-let _balanceMode  = localStorage.getItem('pf_balance_mode') === 'networth' ? 'networth' : 'cash';
+let _balanceMode    = 'networth';   /* 'networth' | 'account' */
+let _balanceAccount = '';
+let _balanceDrawSeq = 0;            /* drops a slow draw superseded by a newer one */
+const MAX_PROJECTION_DAYS = 365;
+
+/* An older saved 'cash' mode falls through to net worth, which replaced it. */
+async function loadBalancePrefs() {
+  let prefs = {};
+  try { prefs = await SettingsStore.getUiPrefs(); } catch (_) {}
+  const mode = prefs.balanceMode || localStorage.getItem('pf_balance_mode');
+  _balanceMode    = mode === 'account' ? 'account' : 'networth';
+  _balanceAccount = prefs.balanceAccount || localStorage.getItem('pf_balance_account') || '';
+}
+
+function saveBalancePrefs() {
+  try {
+    localStorage.setItem('pf_balance_mode', _balanceMode);
+    localStorage.setItem('pf_balance_account', _balanceAccount);
+  } catch (_) {}
+  SettingsStore.setUiPref({ balanceMode: _balanceMode, balanceAccount: _balanceAccount })
+    .catch(console.error);   /* sync cross-device */
+}
+
+/* Reflect mode + account choice in the panel header; returns the account to
+   show, or null for net worth. A deleted account falls back to the first. */
+function syncBalanceControls(accounts) {
+  const toggle = document.getElementById('balanceModeToggle');
+  const select = document.getElementById('balanceAccountSelect');
+  const account = _balanceMode === 'account'
+    ? (accounts.find(a => a.id === _balanceAccount) || accounts[0] || null)
+    : null;
+  if (toggle) {
+    toggle.hidden = !accounts.length;
+    toggle.querySelectorAll('.seg-btn').forEach(b => {
+      const on = b.dataset.mode === (account ? 'account' : 'networth');
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+  if (select) {
+    select.hidden = !account;
+    select.innerHTML = accounts.map(a =>
+      `<option value="${escapeHTML(a.id)}">${escapeHTML(a.name)}</option>`).join('');
+    if (account) select.value = account.id;
+  }
+  return account;
+}
+
+function firstTxDate(allTx) {
+  return allTx.length ? allTx.map(t => t.date).sort()[0] : null;
+}
 
 function chartDaysForRange(allTx) {
   const rangeVal = document.getElementById('balanceChartRange')?.value || 'all';
   if (rangeVal !== 'all') return parseInt(rangeVal);
-  if (allTx.length) {
-    const firstDate = allTx.map(t => t.date).sort()[0];
-    return Math.max(1, Math.ceil((Date.now() - new Date(firstDate).getTime()) / 86400000) + 1);
-  }
-  return 30;
+  const first = firstTxDate(allTx);
+  return first
+    ? Math.max(1, Math.ceil((Date.now() - new Date(first).getTime()) / 86400000) + 1)
+    : 30;
 }
 
 /* current coin amount per chain, summed across wallets (skips failed lookups) */
@@ -177,26 +228,47 @@ function pickCryptoRangeKey(days) {
   return (r || CryptoBalances.RANGES[CryptoBalances.RANGES.length - 1]).key;
 }
 /* crypto fiat value on a past date: map the date onto the price sparkline by
-   its position in the window, then value current holdings at that price. */
-function cryptoValueOnDate(dateStr, holdings, charts, rangeDays) {
+   its position in the window, then value current holdings at that price. A
+   chain with no price history counts at its current value. */
+function cryptoValueOnDate(dateStr, holdings, charts, rangeDays, currentFiat) {
   const ageDays = (Date.now() - new Date(dateStr + 'T12:00:00').getTime()) / 86400000;
   const frac = Math.max(0, Math.min(1, 1 - ageDays / rangeDays));
   let val = 0;
   for (const chain in holdings) {
     const spark = charts[chain]?.spark;
-    if (!spark || !spark.length) continue;
-    const price = spark[Math.round(frac * (spark.length - 1))];
-    if (Number.isFinite(price)) val += holdings[chain] * price;
+    const price = spark?.length ? spark[Math.round(frac * (spark.length - 1))] : NaN;
+    val += Number.isFinite(price) ? holdings[chain] * price : (currentFiat[chain] || 0);
   }
   return val;
 }
 
+/* add crypto to each historical point; today's is the live snapshot total */
+async function addCryptoHistory(points, chartDays, snap) {
+  const rangeKey  = pickCryptoRangeKey(chartDays);
+  const rangeDays = CryptoBalances.RANGES.find(r => r.key === rangeKey).days;
+  let charts = {};
+  try { charts = await CryptoBalances.chartFor(rangeKey); } catch (_) {}
+  const holdings = holdingsByChain(snap);
+  const currentFiat = {};
+  snap.items.forEach(it => {
+    currentFiat[it.wallet.chain] = (currentFiat[it.wallet.chain] || 0) + (it.fiat || 0);
+  });
+  return points.map((p, i) => ({
+    ...p,
+    balance: p.balance + (i === points.length - 1
+      ? snap.total
+      : cryptoValueOnDate(p.date, holdings, charts, rangeDays, currentFiat)),
+  }));
+}
+
 async function renderBalanceChart() {
   if (!_lastDashData) return;
+  const seq = ++_balanceDrawSeq;
   const { allTx, accounts, subs } = _lastDashData;
   const note = document.getElementById('balanceModeNote');
   document.getElementById('balanceChartSkeleton')?.setAttribute('hidden', '');
   const empty = document.getElementById('balanceChartEmpty');
+  const account = syncBalanceControls(accounts);
 
   if (!allTx.length) {
     empty?.removeAttribute('hidden');
@@ -206,39 +278,26 @@ async function renderBalanceChart() {
   }
   empty?.setAttribute('hidden', '');
 
-  const chartDays  = chartDaysForRange(allTx);
-  const cashPoints = SummaryEngine.getBalanceOverTime(allTx, accounts, chartDays);
+  const days = chartDaysForRange(allTx);
+  const snap = !account && _cryptoSnap?.wallets.length ? _cryptoSnap : null;
 
-  const netWorthMode = _balanceMode === 'networth'
-    && typeof CryptoBalances !== 'undefined'
-    && _cryptoSnap && _cryptoSnap.wallets.length;
-
-  if (!netWorthMode) {
-    if (note) note.hidden = true;
-    /* Forecast extends this same chart with a dashed 30-day projection + band
-       and fills the forecast header; returns the projection points to draw. */
-    const projection = renderForecast(allTx, accounts, subs);
-    Charts.drawLineChart('balanceCanvas', cashPoints, false, projection);
-    return;
+  const tx     = account ? SummaryEngine.scopeToAccount(allTx, account.id) : allTx;
+  const accts  = account ? [account] : accounts;
+  const bills  = account ? (subs || []).filter(s => s.accountId === account.id) : subs;
+  let points = SummaryEngine.getBalanceOverTime(tx, accts, days);
+  if (snap) {
+    points = await addCryptoHistory(points, days, snap);
+    if (seq !== _balanceDrawSeq) return;
   }
 
-  /* Net-worth view: cash history + crypto value history. The forecast is a
-     cash-flow concept, so its header + projection are hidden here. */
-  const fh = document.getElementById('forecastHead');
-  if (fh) fh.hidden = true;
-  setText('forecastBasis', '');
-
-  const rangeKey  = pickCryptoRangeKey(chartDays);
-  const rangeDays = CryptoBalances.RANGES.find(r => r.key === rangeKey).days;
-  let charts = {};
-  try { charts = await CryptoBalances.chartFor(rangeKey); } catch (_) {}
-  const holdings = holdingsByChain(_cryptoSnap);
-  const points = cashPoints.map(p => ({
-    ...p, balance: p.balance + cryptoValueOnDate(p.date, holdings, charts, rangeDays),
-  }));
-
-  if (note) note.hidden = false;
-  Charts.drawLineChart('balanceCanvas', points, false, null);
+  if (note) note.hidden = !snap;
+  /* crypto joins the forecast as a balance that never moves */
+  const projection = renderForecast(
+    tx,
+    snap ? accts.concat({ id: '__crypto', initialBalance: snap.total }) : accts,
+    bills,
+    { days, historyStart: firstTxDate(allTx) });
+  Charts.drawLineChart('balanceCanvas', points, false, projection);
 }
 
 /* Net-worth milestone celebration removed (2026-07) — no achievement pop-ups. */
@@ -430,11 +489,9 @@ async function renderCrypto(bankBalance) {
   const totalEl = document.getElementById('cryptoSectionTotal');
   const nwCell  = document.getElementById('statbarNetWorth');
   const cryCell = document.getElementById('statbarCrypto');
-  const modeToggle = document.getElementById('balanceModeToggle');
   const hideStatCells = () => {
     if (nwCell) nwCell.hidden = true;
     if (cryCell) cryCell.hidden = true;
-    if (modeToggle) modeToggle.hidden = true;   /* no crypto → net worth == cash */
   };
   if (!section || !tilesEl) return;
   if (typeof CryptoBalances === 'undefined') { return; }
@@ -447,14 +504,7 @@ async function renderCrypto(bankBalance) {
   section.hidden = false;
   _cryptoSnap = snap;
 
-  /* Reveal the Cash / Net-worth toggle now that holdings exist, and — if the
-     user left it on Net worth — upgrade the chart (it first drew as cash,
-     before this async snapshot was ready). */
-  if (modeToggle) {
-    modeToggle.hidden = false;
-    modeToggle.querySelectorAll('.seg-btn').forEach(b =>
-      b.classList.toggle('active', b.dataset.mode === _balanceMode));
-  }
+  /* the chart first drew without crypto, before this async snapshot was ready */
   if (_balanceMode === 'networth') renderBalanceChart().catch(console.error);
 
   totalEl.textContent = formatCurrency(snap.total) + (snap.anyMissing ? ' +' : '');
@@ -553,30 +603,42 @@ function cryptoDeltaHTML(change, label = '24H') {
   return `<span class="delta delta--${cls}">${change >= 0 ? '▲ +' : '▼ −'}${Math.abs(change).toFixed(1)}% · ${lbl}</span>`;
 }
 
-/* Cash-flow forecast (Phase 1) — folded into the balance-over-time card.
+/* "1 month", "90 days" … for the projection length */
+function projectionSpanLabel(days) {
+  return { 7: '1 week', 30: '1 month', 90: '3 months', 180: '6 months', 365: '1 year' }[days]
+    || `${days} day${days === 1 ? '' : 's'}`;
+}
+
+/* Cash-flow forecast — part of the Projected balance panel. `days` is the
+   selected period: it sets both the trend window and how far ahead to project
+   (capped at MAX_PROJECTION_DAYS).
    Fills the forecast header + low-balance warning and RETURNS the projection
    points (or null) for drawLineChart to append to the balance chart. Pure
    math lives in InsightsEngine. */
-function renderForecast(allTx, accounts, subs) {
+function renderForecast(allTx, accounts, subs, { days = 30, historyStart = null } = {}) {
   const head = document.getElementById('forecastHead');
   const hideHead = () => { if (head) head.hidden = true; setText('forecastBasis', ''); };
   if (typeof InsightsEngine === 'undefined') { hideHead(); return null; }
   /* need some history + an account to project a meaningful trend */
-  if (!allTx.length || !accounts.length) { hideHead(); return null; }
+  if (!(allTx.length || historyStart) || !accounts.length) { hideHead(); return null; }
 
   const recurring = (subs || [])
     .filter(s => s && s.active !== false && s.nextDue && s.amount > 0)
     .map(s => ({ amount: s.amount, frequency: s.frequency, nextDue: s.nextDue, name: s.name }));
 
-  const fc = InsightsEngine.forecastBalance(allTx, accounts, { horizonDays: 30, recurring });
+  const fc = InsightsEngine.forecastBalance(allTx, accounts, {
+    horizonDays: Math.min(days, MAX_PROJECTION_DAYS), lookbackDays: days, recurring, historyStart,
+  });
+  const span = projectionSpanLabel(fc.horizonDays);
   if (head) head.hidden = false;
 
+  setText('forecastLabel', `Projected · in ${span}`);
   setText('forecastEnd', formatCurrency(fc.endBalance));
 
   const netEl = document.getElementById('forecastNet');
   if (netEl) {
     const n = fc.projectedNet;
-    netEl.textContent = `${n >= 0 ? '▲ +' : '▼ −'}${formatCurrency(Math.abs(n))} in 30 days`;
+    netEl.textContent = `${n >= 0 ? '▲ +' : '▼ −'}${formatCurrency(Math.abs(n))} in ${span}`;
     netEl.style.color = n >= 0 ? 'var(--color-income)' : 'var(--color-expense)';
   }
 
@@ -589,7 +651,7 @@ function renderForecast(allTx, accounts, subs) {
     } else if (fc.riskBelowZero) {
       warn.hidden = false;
       warn.className = 'forecast-warning forecast-warning--caution';
-      warn.innerHTML = `At the low end of the range, your balance could run close to ${formatCurrency(0)} this month.`;
+      warn.innerHTML = `At the low end of the range, your balance could run close to ${formatCurrency(0)} within ${span}.`;
     } else {
       warn.hidden = true;
     }
@@ -970,9 +1032,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   if (!user) return;            /* requireAuth redirected to login — keep the loader up */
 
-  /* pull synced settings, then re-read the balance mode (set at module load) */
+  /* pull synced settings, then the Projected balance mode + account */
   try { await SettingsStore.hydrateLocalDefaults(); } catch (_) {}
-  _balanceMode = localStorage.getItem('pf_balance_mode') === 'networth' ? 'networth' : 'cash';
+  await loadBalancePrefs();
 
   try {
     await initDashboard();
@@ -1003,20 +1065,21 @@ document.addEventListener('DOMContentLoaded', async () => {
   /* Quick-log hours widget — refresh the dashboard after a shift is logged. */
   QuickLog?.init({ onLogged: () => initDashboard() }).catch(console.error);
 
-  document.getElementById('balanceChartRange')?.addEventListener('change', () => initDashboard().catch(console.error));
+  document.getElementById('balanceChartRange')?.addEventListener('change', () => renderBalanceChart().catch(console.error));
 
-  /* Cash / Net-worth toggle — redraws just the balance chart, no full reload */
+  /* Net worth / Account — redraws just the balance chart, no full reload */
   document.querySelectorAll('#balanceModeToggle .seg-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      const mode = btn.dataset.mode === 'networth' ? 'networth' : 'cash';
-      if (mode === _balanceMode) return;
-      _balanceMode = mode;
-      try { localStorage.setItem('pf_balance_mode', mode); } catch (_) {}
-      SettingsStore.setUiPref({ balanceMode: mode });   /* sync cross-device */
-      document.querySelectorAll('#balanceModeToggle .seg-btn').forEach(b =>
-        b.classList.toggle('active', b.dataset.mode === mode));
+      if (btn.dataset.mode === _balanceMode) return;
+      _balanceMode = btn.dataset.mode;
+      saveBalancePrefs();
       renderBalanceChart().catch(console.error);
     });
+  });
+  document.getElementById('balanceAccountSelect')?.addEventListener('change', e => {
+    _balanceAccount = e.target.value;
+    saveBalancePrefs();
+    renderBalanceChart().catch(console.error);
   });
 
   /* Net-worth goal — inline set / edit / clear */

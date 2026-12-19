@@ -313,3 +313,30 @@ test('upcomingBills', async (t) => {
     assert.equal(none.count, 0);
   });
 });
+
+test('forecastBalance — trend follows the selected period', async (t) => {
+  const tx = (type, amount, ago) => ({ type, amount, date: daysBefore(ago), accountId: 'a' });
+
+  await t.test('each lookback uses only the change inside that period', () => {
+    const txns = [tx('income', 9000, 80), tx('expense', 70, 3)];
+    const week = InsightsEngine.forecastBalance(txns, ACCT, { horizonDays: 7, lookbackDays: 7, asOf: ASOF });
+    assert.equal(week.current, 9930);
+    assert.equal(week.runRate, -10);
+    assert.equal(week.endBalance, 9860);
+    const long = InsightsEngine.forecastBalance(txns, ACCT, { horizonDays: 90, lookbackDays: 90, asOf: ASOF });
+    assert.ok(long.runRate > 0);
+    assert.equal(long.points.length, 91);
+  });
+
+  await t.test('a 7-day window counts one weekly paycheque, not two', () => {
+    const txns = [tx('income', 700, 14), tx('income', 700, 7), tx('income', 700, 0)];
+    const fc = InsightsEngine.forecastBalance(txns, ACCT, { horizonDays: 7, lookbackDays: 7, asOf: ASOF });
+    assert.equal(fc.runRate, 100);
+  });
+
+  await t.test('historyStart stops a lone recent transaction being over-extrapolated', () => {
+    const fc = InsightsEngine.forecastBalance([tx('income', 1000, 2)], ACCT,
+      { horizonDays: 100, lookbackDays: 100, asOf: ASOF, historyStart: daysBefore(200) });
+    assert.equal(fc.runRate, 10);
+  });
+});

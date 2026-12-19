@@ -228,3 +228,22 @@ test('getNetWorthHistory', async (t) => {
     assert.ok(pts.every(p => p.balance === 230)); // 150 + 80 on every snapshot
   });
 });
+
+test('scopeToAccount', () => {
+  const txns = [
+    { type: 'income',   amount: 100, date: '2026-01-01', accountId: 'a' },
+    { type: 'expense',  amount: 30,  date: '2026-01-02', accountId: 'b' },
+    { type: 'transfer', amount: 40,  date: '2026-01-03', accountId: 'a', toAccountId: 'b' },
+    { type: 'transfer', amount: 5,   date: '2026-01-04', accountId: 'b', toAccountId: 'a' },
+    { type: 'transfer', amount: 9,   date: '2026-01-05', accountId: 'a', toAccountId: 'a' },
+  ];
+  const accounts = [{ id: 'a', initialBalance: 10 }, { id: 'b', initialBalance: 20 }];
+  const full = SummaryEngine.computeAccountBalances(accounts, txns);
+  accounts.forEach(acc => {
+    const scoped = SummaryEngine.scopeToAccount(txns, acc.id);
+    /* same balance as the full ledger gives, by both routes the panel uses */
+    assert.equal(SummaryEngine.computeAccountBalances([acc], scoped)[acc.id], full[acc.id]);
+    assert.equal(SummaryEngine.getBalanceOverTime(scoped, [acc], 30).at(-1).balance, full[acc.id]);
+  });
+  assert.equal(txns[2].type, 'transfer', 'input is not mutated');
+});

@@ -35,7 +35,7 @@
      attribute) when it has no data. Order doubles as priority when we need to
      auto-fill a slot. */
   const PANELS = [
-    { id: 'balanceChart',  label: 'Balance & forecast' },
+    { id: 'balanceChart',  label: 'Projected balance' },
     { id: 'transactions',  label: 'Transactions' },
     { id: 'accounts',      label: 'Accounts' },
     { id: 'overview',      label: 'Overview' },

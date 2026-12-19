@@ -244,10 +244,11 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 }
 
 /* ============================================================
-   BALANCE CHART — Cash / Net-worth controls + disclosure note
+   PROJECTED BALANCE — Net worth / Account controls + disclosure note
    ============================================================ */
 .balance-head-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .balance-mode { flex: 0 0 auto; }
+.balance-account { max-width: 160px; text-overflow: ellipsis; }
 .balance-mode-note {
   margin-top: 8px;
   font-size: 0.6875rem;

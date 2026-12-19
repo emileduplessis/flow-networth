@@ -61,6 +61,25 @@ const SummaryEngine = {
     return map;
   },
 
+  /* One account's view of the ledger: only the transactions that move it, with
+     transfers rewritten as money in (income) or out (expense). Transfers cancel
+     out across all accounts, so the total-balance maths skips them; for a
+     single account they're real movement. Feed the result, with [account], to
+     getBalanceOverTime / forecastBalance. */
+  scopeToAccount(transactions, accountId) {
+    const out = [];
+    transactions.forEach(t => {
+      if (t.type !== 'transfer') {
+        if (t.accountId === accountId) out.push(t);
+        return;
+      }
+      if (t.accountId === t.toAccountId) return;
+      if (t.accountId === accountId)        out.push({ ...t, type: 'expense' });
+      else if (t.toAccountId === accountId) out.push({ ...t, type: 'income', accountId });
+    });
+    return out;
+  },
+
   /* Totals grouped by category for a given type (expense by default) */
   getByCategory(transactions, type = 'expense') {
     const map = {};

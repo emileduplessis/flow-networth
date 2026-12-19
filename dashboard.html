@@ -202,12 +202,13 @@
 
           <div class="term dash-panel" data-panel="balanceChart">
             <div class="term__head">
-              <span class="term__title">Balance &amp; forecast</span>
+              <span class="term__title">Projected balance</span>
               <div class="balance-head-controls">
-                <div class="seg-toggle balance-mode" id="balanceModeToggle" role="group" aria-label="Chart mode" hidden>
-                  <button type="button" class="seg-btn active" data-mode="cash">Cash</button>
-                  <button type="button" class="seg-btn" data-mode="networth">Net worth</button>
+                <div class="seg-toggle balance-mode" id="balanceModeToggle" role="group" aria-label="Balance shown" hidden>
+                  <button type="button" class="seg-btn active" data-mode="networth" aria-pressed="true">Net worth</button>
+                  <button type="button" class="seg-btn" data-mode="account" aria-pressed="false">Account</button>
                 </div>
+                <select class="select--sm balance-account" id="balanceAccountSelect" aria-label="Account to show" hidden></select>
                 <select class="select--sm" id="balanceChartRange" aria-label="Chart time range">
                   <option value="all" selected>All time</option>
                   <option value="365">1 Year</option>
@@ -221,14 +222,14 @@
             <div class="term__body">
               <div class="forecast-head" id="forecastHead" hidden>
                 <div class="forecast-stat">
-                  <div class="forecast-stat__label">Projected · next 30 days</div>
+                  <div class="forecast-stat__label" id="forecastLabel">Projected</div>
                   <div class="forecast-stat__value font-display" id="forecastEnd">—</div>
                   <div class="forecast-stat__sub" id="forecastNet">—</div>
                 </div>
                 <div class="forecast-warning" id="forecastWarning" hidden></div>
               </div>
               <div class="chart-container chart-container--hero" id="balanceChart">
-                <canvas id="balanceCanvas" role="img" aria-label="Balance over time with 30-day forecast"></canvas>
+                <canvas id="balanceCanvas" role="img" aria-label="Balance over time with projection"></canvas>
                 <div class="chart-skeleton" id="balanceChartSkeleton">
                   <div class="chart-skeleton__bar" style="height:45%"></div>
                   <div class="chart-skeleton__bar" style="height:70%"></div>
@@ -245,7 +246,7 @@
                   </div>
                 </div>
               </div>
-              <div class="balance-mode-note" id="balanceModeNote" hidden>Net worth = cash + crypto · current holdings valued at historical prices (estimate)</div>
+              <div class="balance-mode-note" id="balanceModeNote" hidden>Net worth = accounts + crypto · past values use today's holdings at historical prices; the projection holds crypto at its current value</div>
               <div class="forecast-basis" id="forecastBasis"></div>
             </div>
           </div>
