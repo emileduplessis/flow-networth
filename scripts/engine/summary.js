@@ -147,27 +147,18 @@ const SummaryEngine = {
 
     const totalInitial = accounts.reduce((s, a) => s + a.initialBalance, 0);
 
-    /* balance before the window */
-    const beforeWindow = transactions.filter(t => {
-      const d = new Date(t.date + 'T00:00:00');
-      return d < startDay;
-    });
-    let runningBalance = totalInitial + beforeWindow.reduce((s, t) => {
-      if (t.type === 'income')  return s + t.amount;
-      if (t.type === 'expense') return s - t.amount;
-      return s;
-    }, 0);
-
-    /* daily delta map */
+    /* the balance before the window, and each day's change inside it. ISO dates
+       compare as text, and one formatter serves every label: building a Date or
+       a formatter per row made this the slowest part of the dashboard. */
+    const from = ymd(startDay), to = ymd(today);
+    let runningBalance = totalInitial;
     const deltaMap = {};
     transactions.forEach(t => {
-      const d = new Date(t.date + 'T00:00:00');
-      if (d < startDay || d > today) return;
-      const key = t.date;
-      if (!deltaMap[key]) deltaMap[key] = 0;
-      if (t.type === 'income')  deltaMap[key] += t.amount;
-      if (t.type === 'expense') deltaMap[key] -= t.amount;
+      const change = t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : 0;
+      if (t.date < from) runningBalance += change;
+      else if (t.date <= to) deltaMap[t.date] = (deltaMap[t.date] || 0) + change;
     });
+    const dayLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 
     const points = [];
     for (let i = 0; i < days; i++) {
@@ -177,7 +168,7 @@ const SummaryEngine = {
       runningBalance += (deltaMap[key] || 0);
       points.push({
         date:    key,
-        label:   d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        label:   dayLabel.format(d),
         balance: runningBalance,
       });
     }

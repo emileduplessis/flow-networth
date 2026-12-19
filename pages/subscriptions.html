@@ -40,13 +40,21 @@
     </div>
   </div>
   <script>
+    /* signed in: open the database connection while the page is still loading */
+    try {
+      if (localStorage.getItem('sb-grttprtovyzmlaicowsv-auth-token')) {
+        var dbLink = document.createElement('link');
+        dbLink.rel = 'preconnect'; dbLink.crossOrigin = 'anonymous';
+        dbLink.href = 'https://grttprtovyzmlaicowsv.supabase.co';
+        document.head.appendChild(dbLink);
+      }
+    } catch (e) {}
     window.hideAppLoader = function () {
       var el = document.getElementById('app-loader');
       if (el) el.classList.add('is-hidden');
     };
-    window.addEventListener('load', function () {
-      requestAnimationFrame(function () { setTimeout(window.hideAppLoader, 120); });
-    });
+    /* the page is usable once its scripts have run; fonts and icons can follow */
+    document.addEventListener('DOMContentLoaded', function () { requestAnimationFrame(window.hideAppLoader); });
     setTimeout(function () { window.hideAppLoader(); }, 6000);
   </script>
 
@@ -216,7 +224,7 @@
                 <h3 class="card-title">Monthly subscription spend</h3>
               </div>
               <div style="position:relative;height:180px;">
-                <canvas id="trendCanvas" role="img" aria-label="Monthly subscription spend bar chart"></canvas>
+                <canvas id="trendCanvas" style="width:100%;height:100%" role="img" aria-label="Monthly subscription spend bar chart"></canvas>
                 <div class="chart-empty" id="trendEmpty" hidden>
                   <div class="chart-empty__inner">
                     <p style="margin-bottom:4px">No subscription charges logged yet</p>
@@ -259,7 +267,6 @@
   <script src="../scripts/components/error-overlay.js"></script>
 
   <script src="/scripts/vendor/supabase-2.117.3.min.js"></script>
-  <script src="/scripts/vendor/chart-4.5.1.umd.min.js"></script>
   <script src="../scripts/data/supabase.js"></script>
   <script src="../scripts/data/store.js"></script>
   <script src="../scripts/components/charts.js"></script>

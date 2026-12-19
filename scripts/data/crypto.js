@@ -361,24 +361,21 @@ const CryptoStore = {
     return { id: w.id, label: w.label, chain: w.chain, addresses: Array.isArray(w.addresses) ? w.addresses : [] };
   },
 
-  async _detect() {
-    if (this._mode) return this._mode;
-    const { error } = await sb.from('crypto_wallets').select('id').limit(1);
-    this._mode = error ? 'local' : 'table';
-    if (this._mode === 'table') await this._migrate();
-    return this._mode;
-  },
+  _detect() { return detectTable(this, 'crypto_wallets', 'local'); },   /* in store.js */
 
+  /* true once nothing is left to move */
   async _migrate() {
     try {
       const legacy = this._local();
-      if (!legacy.length) return;
+      if (!legacy.length) return true;
       const uid = await userId();
-      if (!uid) return;
+      if (!uid) return false;
       const rows = legacy.map(w => ({ user_id: uid, label: w.label, chain: w.chain, addresses: w.addresses || [] }));
       const { error } = await sb.from('crypto_wallets').insert(rows);
-      if (!error) this._persistLocal([]);
-    } catch (_) { /* local data stays until the next successful load */ }
+      if (error) return false;
+      this._persistLocal([]);
+      return true;
+    } catch (_) { return false; /* local data stays until the next successful load */ }
   },
 
   async getAll() {

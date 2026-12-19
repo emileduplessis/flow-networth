@@ -825,6 +825,68 @@ const Charts = {
   },
 
   /* ── BAR CHART ───────────────────────────────────────────── */
+  /* One bar per label ([{ label, value }]), with a round-number money axis. */
+  drawColumnChart(canvasId, bars) {
+    const r = this._setup(canvasId);
+    if (!r) return;
+    const { ctx, w, h, canvas } = r;
+    const max  = Math.max(...bars.map(b => b.value), 1);
+    const mag  = 10 ** Math.floor(Math.log10(max / 4));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s * 4 >= max);
+    const top  = step * Math.ceil(max / step);
+    const pad  = { top: 12, right: 8, bottom: 26, left: 56 };
+    const cw = w - pad.left - pad.right, ch = h - pad.top - pad.bottom;
+    const slot = cw / bars.length, barW = Math.min(44, slot * 0.6);
+    const yOf = v => pad.top + ch - (v / top) * ch;
+
+    const paint = hover => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.font = '11px "Inter", sans-serif';
+      ctx.lineWidth = 1;
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      for (let v = 0; v <= top + step / 2; v += step) {
+        ctx.strokeStyle = this._gridColor();
+        ctx.beginPath(); ctx.moveTo(pad.left, yOf(v)); ctx.lineTo(w - pad.right, yOf(v)); ctx.stroke();
+        ctx.fillStyle = this._textColor();
+        ctx.fillText(this._fmt(v), pad.left - 8, yOf(v));
+      }
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      bars.forEach((b, i) => {
+        const x = pad.left + slot * i + slot / 2, y = yOf(b.value);
+        if (b.value > 0) {
+          ctx.beginPath(); ctx.roundRect(x - barW / 2, y, barW, pad.top + ch - y, [4, 4, 0, 0]);
+          ctx.globalAlpha = hover === i ? 0.35 : 0.18;
+          ctx.fillStyle = ctx.strokeStyle = this._textStrong();
+          ctx.fill();
+          ctx.globalAlpha = 1; ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.lineWidth = 1;
+        }
+        ctx.fillStyle = hover === i ? this._textStrong() : this._textColor();
+        ctx.fillText(b.label, x, pad.top + ch + 9);
+      });
+      if (hover < 0) return;
+      const text = this._fmtFull(bars[hover].value);
+      ctx.font = 'bold 12px "Inter", sans-serif';
+      const bw = ctx.measureText(text).width + 20;
+      const bx = Math.max(pad.left, Math.min(w - bw - 2, pad.left + slot * (hover + 0.5) - bw / 2));
+      const by = Math.max(2, yOf(bars[hover].value) - 34);
+      ctx.fillStyle = this._tooltipBg(); ctx.strokeStyle = this._tooltipBorder();
+      ctx.beginPath(); ctx.roundRect(bx, by, bw, 26, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = this._textStrong(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, bx + bw / 2, by + 13);
+    };
+
+    let hovered = -1;
+    canvas.onmousemove = e => {
+      const i = Math.floor((e.clientX - canvas.getBoundingClientRect().left - pad.left) / slot);
+      const next = i >= 0 && i < bars.length ? i : -1;
+      if (next !== hovered) paint(hovered = next);
+    };
+    canvas.onmouseleave = () => { if (hovered !== -1) paint(hovered = -1); };
+    paint(-1);
+  },
+
   drawBarChart(canvasId, months, _redraw) {
     if (!_redraw) {
       const r = this._setup(canvasId);

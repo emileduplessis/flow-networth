@@ -22,6 +22,7 @@ const selectedIds = new Set();
 let _allFiltered = [];   /* last rendered filtered set, for bulk snapshots */
 
 async function initTransactions() {
+  warmReads(getFiltered());   /* the list, alongside the filter options */
   await populateFilters();
   syncControlsFromFilters();
   await Promise.all([renderTransactions(), renderStats()]);

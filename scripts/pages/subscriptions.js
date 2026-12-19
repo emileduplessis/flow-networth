@@ -331,19 +331,8 @@ function hideForm() {
 }
 
 /* ---- analytics ---- */
-let _trendChart = null;
+let _trendBars = [];
 let _catSlices  = [];
-
-function chartTheme() {
-  return {
-    grid:          'rgba(255,255,255,.06)',
-    ticks:         '#62626c',
-    tooltipBg:     '#0d0d0f',
-    tooltipTitle:  '#ffffff',
-    tooltipBody:   '#9a9aa4',
-    tooltipBorder: '#2a2a30',
-  };
-}
 
 async function renderAnalytics(subs) {
   const analyticsEl = document.getElementById('analyticsSection');
@@ -387,32 +376,8 @@ async function renderAnalytics(subs) {
   const hasTrend    = trendData.some(v => v > 0);
   if (trendEmpty) trendEmpty.hidden = hasTrend;
   if (trendCanvas) trendCanvas.style.display = hasTrend ? '' : 'none';
-  if (_trendChart) { _trendChart.destroy(); _trendChart = null; }
-  if (hasTrend) _trendChart = new Chart(trendCanvas.getContext('2d'), {
-    type: 'bar',
-    data: {
-      labels: trendLabels,
-      datasets: [{
-        data: trendData,
-        backgroundColor: 'rgba(255,255,255,.18)',
-        borderColor: '#ffffff',
-        borderWidth: 2,
-        borderRadius: 4,
-      }],
-    },
-    options: (() => { const th = chartTheme(); return {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false }, tooltip: {
-        callbacks: { label: ctx => formatCurrency(ctx.raw) },
-        backgroundColor: th.tooltipBg, titleColor: th.tooltipTitle, bodyColor: th.tooltipBody,
-        borderColor: th.tooltipBorder, borderWidth: 1,
-      }},
-      scales: {
-        x: { grid: { color: th.grid }, ticks: { color: th.ticks, font: { size: 11 } } },
-        y: { grid: { color: th.grid }, ticks: { color: th.ticks, font: { size: 11 }, callback: v => formatCurrency(v) }, beginAtZero: true },
-      },
-    }; })(),
-  });
+  _trendBars = hasTrend ? trendData.map((value, i) => ({ label: trendLabels[i], value })) : [];
+  drawTrend();
 
   /* ---- upcoming 30 days ---- */
   const upcomingEl = document.getElementById('upcomingList');
@@ -489,8 +454,14 @@ async function renderCategories(subs) {
 function drawCategories() {
   if (_catSlices.length) Charts.drawDonutChart('catCanvas', _catSlices, false, 'Per month');
 }
-let _catResize;
-window.addEventListener('resize', () => { clearTimeout(_catResize); _catResize = setTimeout(drawCategories, 150); });
+function drawTrend() {
+  if (_trendBars.length) Charts.drawColumnChart('trendCanvas', _trendBars);
+}
+let _chartResize;
+window.addEventListener('resize', () => {
+  clearTimeout(_chartResize);
+  _chartResize = setTimeout(() => { drawCategories(); drawTrend(); }, 150);
+});
 
 /* ---- main render ---- */
 async function renderPage() {
@@ -509,6 +480,8 @@ function setText(id, val) {
 document.addEventListener('DOMContentLoaded', async () => {
   const user = await SupaAuth.requireAuth();
   if (!user) return;
+
+  warmReads(SubscriptionStore.getAll(), TransactionStore.getAll());
 
   /* The page ships first-paint placeholders (see subscriptions.html); if the
      load fails they'd shimmer forever, so settle them in the catch. */

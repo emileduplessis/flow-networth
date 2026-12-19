@@ -305,6 +305,7 @@ function showSaveSuccess() {
 document.addEventListener('DOMContentLoaded', async () => {
   const user = await SupaAuth.requireAuth();
   if (!user) return;
+  warmReads(AccountStore.getAll());
   await SettingsStore.hydrateLocalDefaults();   /* pull synced default account */
   try { await BudgetStore.load(); } catch (_) {}   /* for the add-time budget hint */
   /* Set currency prefix */

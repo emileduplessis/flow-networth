@@ -23,6 +23,53 @@ async function userId() {
   return user?.id;
 }
 
+/* ---- shared reads ----
+   Several parts of a page ask for the same list while it opens. They share one
+   request: a read is reused while it is running and for 2 seconds after. Any
+   write drops them all (see the end of the stores), so a change always shows. */
+const READ_TTL = 2000;
+const _reads = new Map();
+function clearReads() { _reads.clear(); }
+async function shareRead(key, fetchRows) {
+  let read = _reads.get(key);
+  if (!read) {
+    read = fetchRows();
+    _reads.set(key, read);
+    const drop = () => { if (_reads.get(key) === read) _reads.delete(key); };
+    read.then(() => { const t = setTimeout(drop, READ_TTL); t?.unref?.(); }, drop);
+  }
+  return (await read).map(row => ({ ...row }));   /* callers may edit their own copy */
+}
+/* Start reads early, side by side. Failures surface where the page awaits them. */
+function warmReads(...reads) { reads.forEach(r => r.catch(() => {})); }
+
+/* Databases from before a table existed keep that data elsewhere, so each store
+   checks its table first. That answer never changes back, so once an account has
+   the table and nothing is left to move, the check isn't repeated on every page. */
+function detectTable(store, table, without) {
+  if (store._mode) return Promise.resolve(store._mode);
+  if (!store._detecting) {
+    store._detecting = (async () => {
+      const key = 'pf_has_table_' + table;
+      const uid = await userId();
+      let known = false;
+      try { known = !!uid && localStorage.getItem(key) === uid; } catch (_) {}
+      if (!known) {
+        const { error } = await sb.from(table).select('id').limit(1);
+        if (error) return (store._mode = without);
+      }
+      if (!known || store._local?.().length) {
+        const moved = await store._migrate();
+        try {
+          if (moved) localStorage.setItem(key, uid); else localStorage.removeItem(key);
+        } catch (_) {}
+      }
+      return (store._mode = 'table');
+    })().finally(() => { store._detecting = null; });
+  }
+  return store._detecting;
+}
+
 /* ---- camelCase mappers ---- */
 function accountToCamel(r) {
   return {
@@ -65,7 +112,8 @@ const TransactionStore = {
   /* PostgREST/Supabase caps a response at 1000 rows; without paging, heavy
      accounts silently lost transactions (wrong balances/charts). Page through
      in 1000-row windows until a short page signals the end. */
-  async getAll() {
+  getAll() { return shareRead('transactions', () => this._fetchAll()); },
+  async _fetchAll() {
     const PAGE = 1000;
     try {
       let all = [], offset = 0;
@@ -164,7 +212,11 @@ const TransactionStore = {
     if (error) throw new Error(error.message);
   },
 
-  async query({ from, to, categoryId, accountId, type, search } = {}) {
+  query(filters = {}) {
+    const key = JSON.stringify(Object.entries(filters).filter(([, v]) => v).sort());
+    return key === '[]' ? this.getAll() : shareRead('transactions' + key, () => this._fetchQuery(filters));
+  },
+  async _fetchQuery({ from, to, categoryId, accountId, type, search }) {
     const PAGE = 1000;
     const build = () => {
       let q = sb.from('transactions').select('*');
@@ -234,15 +286,16 @@ const AccountStore = {
 
   /* last-good cache → a transient error shows stale accounts, not a blank page */
   _cacheKey: 'pf_acct_cache',
-  async getAll() {
+  async getAll() { return this._applyOrder(await shareRead('accounts', () => this._fetchAll())); },
+  async _fetchAll() {
     try {
       const { data, error } = await sb.from('accounts').select('*').order('created_at');
       if (error) throw new Error(error.message);
       const mapped = (data || []).map(accountToCamel);
       try { localStorage.setItem(this._cacheKey, JSON.stringify(mapped)); } catch (_) {}
-      return this._applyOrder(mapped);
+      return mapped;
     } catch (err) {
-      try { const c = JSON.parse(localStorage.getItem(this._cacheKey) || 'null'); if (c) return this._applyOrder(c); } catch (_) {}
+      try { const c = JSON.parse(localStorage.getItem(this._cacheKey) || 'null'); if (c) return c; } catch (_) {}
       throw err;
     }
   },
@@ -358,8 +411,16 @@ const SettingsStore = {
     return { currency: 'CAD', budgets: {}, custom_categories: [], subscriptions: [] };
   },
 
-  async _load() {
-    if (this._cache) return this._cache;
+  _loading: null,
+  _load() {
+    if (this._cache) return Promise.resolve(this._cache);
+    if (!this._loading) {
+      const load = this._fetch().finally(() => { if (this._loading === load) this._loading = null; });
+      this._loading = load;
+    }
+    return this._loading;
+  },
+  async _fetch() {
     const uid = await userId();
     if (!uid) return this._defaults();
     const { data } = await sb.from('user_settings').select('*').eq('user_id', uid).maybeSingle();
@@ -369,7 +430,7 @@ const SettingsStore = {
     return this._cache;
   },
 
-  _invalidate() { this._cache = null; },
+  _invalidate() { this._cache = null; this._loading = null; },
 
   async _save(patch) {
     const uid = await userId();
@@ -771,20 +832,15 @@ function subToRow(s) {
 const SubscriptionStore = {
   _mode: null,
 
-  async _detect() {
-    if (this._mode) return this._mode;
-    const { error } = await sb.from('subscriptions').select('id').limit(1);
-    this._mode = error ? 'legacy' : 'table';
-    if (this._mode === 'table') await this._migrate();
-    return this._mode;
-  },
+  _detect() { return detectTable(this, 'subscriptions', 'legacy'); },
 
+  /* true once nothing is left to move */
   async _migrate() {
     try {
       const legacy = await SettingsStore.getSubscriptions();
-      if (!legacy.length) return;
+      if (!legacy.length) return true;
       const uid = await userId();
-      if (!uid) return;
+      if (!uid) return false;
       const accounts = await AccountStore.getAll();
       const accIds   = new Set(accounts.map(a => a.id));
       const rows = legacy.map(s => ({
@@ -799,15 +855,19 @@ const SubscriptionStore = {
         }),
       }));
       const { error } = await sb.from('subscriptions').insert(rows);
-      if (!error) await SettingsStore.setSubscriptions([]);
-    } catch (_) { /* legacy data stays in the blob; retried next load */ }
+      if (error) return false;
+      await SettingsStore.setSubscriptions([]);
+      return true;
+    } catch (_) { return false; /* legacy data stays in the blob; retried next load */ }
   },
 
   async getAll() {
     if (await this._detect() === 'legacy') return SettingsStore.getSubscriptions();
-    const { data, error } = await sb.from('subscriptions').select('*').order('created_at');
-    if (error) throw new Error(error.message);
-    return (data || []).map(subToCamel);
+    return shareRead('subscriptions', async () => {
+      const { data, error } = await sb.from('subscriptions').select('*').order('created_at');
+      if (error) throw new Error(error.message);
+      return (data || []).map(subToCamel);
+    });
   },
 
   async add(sub) {
@@ -1008,33 +1068,32 @@ const ShiftStore = {
     SettingsStore.setShiftPresets(list);    /* sync cross-device */
   },
 
-  async _detect() {
-    if (this._mode) return this._mode;
-    const { error } = await sb.from('shifts').select('id').limit(1);
-    this._mode = error ? 'local' : 'table';
-    if (this._mode === 'table') await this._migrate();
-    return this._mode;
-  },
+  _detect() { return detectTable(this, 'shifts', 'local'); },
 
+  /* true once nothing is left to move */
   async _migrate() {
     try {
       const legacy = this._local();
-      if (!legacy.length) return;
+      if (!legacy.length) return true;
       const uid = await userId();
-      if (!uid) return;
+      if (!uid) return false;
       const rows = legacy.map(s => ({ id: IS_UUID(s.id) ? s.id : newUUID(), user_id: uid, ...shiftToRow(s) }));
       const { error } = await sb.from('shifts').insert(rows);
-      if (!error) this._persistLocal([]);
-    } catch (_) { /* local data stays until the next successful load */ }
+      if (error) return false;
+      this._persistLocal([]);
+      return true;
+    } catch (_) { return false; /* local data stays until the next successful load */ }
   },
 
   async getAll() {
     if (await this._detect() === 'local') {
       return this._local().slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     }
-    const { data, error } = await sb.from('shifts').select('*').order('date', { ascending: false });
-    if (error) throw new Error(error.message);
-    return (data || []).map(shiftToCamel);
+    return shareRead('shifts', async () => {
+      const { data, error } = await sb.from('shifts').select('*').order('date', { ascending: false });
+      if (error) throw new Error(error.message);
+      return (data || []).map(shiftToCamel);
+    });
   },
 
   async getById(id) { return (await this.getAll()).find(s => s.id === id) || null; },
@@ -1118,24 +1177,21 @@ const JobStore = {
     SettingsStore.setJobSettings({ defaultJobId: id || '' });   /* sync cross-device */
   },
 
-  async _detect() {
-    if (this._mode) return this._mode;
-    const { error } = await sb.from('jobs').select('id').limit(1);
-    this._mode = error ? 'local' : 'table';
-    if (this._mode === 'table') await this._migrate();
-    return this._mode;
-  },
+  _detect() { return detectTable(this, 'jobs', 'local'); },
 
+  /* true once nothing is left to move */
   async _migrate() {
     try {
       const legacy = this._local();
-      if (!legacy.length) return;
+      if (!legacy.length) return true;
       const uid = await userId();
-      if (!uid) return;
+      if (!uid) return false;
       const rows = legacy.map(j => ({ id: IS_UUID(j.id) ? j.id : newUUID(), user_id: uid, ...jobToRow(j) }));
       const { error } = await sb.from('jobs').insert(rows);
-      if (!error) this._persistLocal([]);
-    } catch (_) { /* local data stays until the next successful load */ }
+      if (error) return false;
+      this._persistLocal([]);
+      return true;
+    } catch (_) { return false; /* local data stays until the next successful load */ }
   },
 
   async getAll() {
@@ -1143,9 +1199,11 @@ const JobStore = {
       return this._local().filter(j => !j.archived)
         .slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     }
-    const { data, error } = await sb.from('jobs').select('*').eq('archived', false).order('name');
-    if (error) throw new Error(error.message);
-    return (data || []).map(jobToCamel);
+    return shareRead('jobs', async () => {
+      const { data, error } = await sb.from('jobs').select('*').eq('archived', false).order('name');
+      if (error) throw new Error(error.message);
+      return (data || []).map(jobToCamel);
+    });
   },
 
   async getById(id) { return (await this.getAll()).find(j => j.id === id) || null; },
@@ -1242,33 +1300,32 @@ const PayoutStore = {
   _local() { try { return JSON.parse(localStorage.getItem(this._key) || '[]'); } catch { return []; } },
   _persistLocal(list) { localStorage.setItem(this._key, JSON.stringify(list)); },
 
-  async _detect() {
-    if (this._mode) return this._mode;
-    const { error } = await sb.from('shift_payouts').select('id').limit(1);
-    this._mode = error ? 'local' : 'table';
-    if (this._mode === 'table') await this._migrate();
-    return this._mode;
-  },
+  _detect() { return detectTable(this, 'shift_payouts', 'local'); },
 
+  /* true once nothing is left to move */
   async _migrate() {
     try {
       const legacy = this._local();
-      if (!legacy.length) return;
+      if (!legacy.length) return true;
       const uid = await userId();
-      if (!uid) return;
+      if (!uid) return false;
       const rows = legacy.map(p => ({ id: IS_UUID(p.id) ? p.id : newUUID(), user_id: uid, ...payoutToRow(p) }));
       const { error } = await sb.from('shift_payouts').insert(rows);
-      if (!error) this._persistLocal([]);
-    } catch (_) { /* local data stays until the next successful load */ }
+      if (error) return false;
+      this._persistLocal([]);
+      return true;
+    } catch (_) { return false; /* local data stays until the next successful load */ }
   },
 
   async getAll() {
     if (await this._detect() === 'local') {
       return this._local().slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     }
-    const { data, error } = await sb.from('shift_payouts').select('*').order('date', { ascending: false });
-    if (error) throw new Error(error.message);
-    return (data || []).map(payoutToCamel);
+    return shareRead('shift_payouts', async () => {
+      const { data, error } = await sb.from('shift_payouts').select('*').order('date', { ascending: false });
+      if (error) throw new Error(error.message);
+      return (data || []).map(payoutToCamel);
+    });
   },
 
   /* Set of shift ids already covered by a payout — drives the "unpaid" view. */
@@ -1313,6 +1370,18 @@ const PayoutStore = {
   },
 };
 
+/* Every write drops the shared reads, before and after it runs. */
+[TransactionStore, AccountStore, SubscriptionStore, ShiftStore, JobStore, PayoutStore].forEach(store => {
+  ['add', 'bulkAdd', 'update', 'delete', 'remove', 'advanceNext', 'setNextDue'].forEach(name => {
+    const write = store[name];
+    if (typeof write !== 'function') return;
+    store[name] = async function (...args) {
+      clearReads();
+      try { return await write.apply(this, args); } finally { clearReads(); }
+    };
+  });
+});
+
 /* ============================================================
    FORMAT HELPERS
    ============================================================ */
@@ -1328,26 +1397,29 @@ function escapeHTML(s) {
   ));
 }
 
+/* Building a formatter is slow and lists format hundreds of values, so keep them. */
+const _moneyFormats = {};
 function formatCurrency(amount) {
   const currency = localStorage.getItem('pf_currency') || 'CAD';
-  const locale   = CURRENCY_LOCALES[currency] || 'en-CA';
-  return new Intl.NumberFormat(locale, {
-    style: 'currency', currency, minimumFractionDigits: currency === 'JPY' ? 0 : 2,
-  }).format(Math.abs(amount));
+  const format = _moneyFormats[currency] || (_moneyFormats[currency] =
+    new Intl.NumberFormat(CURRENCY_LOCALES[currency] || 'en-CA', {
+      style: 'currency', currency, minimumFractionDigits: currency === 'JPY' ? 0 : 2,
+    }));
+  return format.format(Math.abs(amount));
 }
+const _dateLong  = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const _dateShort = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 
 function formatDate(isoDate) {
   if (!isoDate) return '';
-  return new Date(isoDate + 'T00:00:00').toLocaleDateString('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric',
-  });
+  const d = new Date(isoDate + 'T00:00:00');
+  return isNaN(d) ? 'Invalid Date' : _dateLong.format(d);
 }
 
 function formatDateShort(isoDate) {
   if (!isoDate) return '';
-  return new Date(isoDate + 'T00:00:00').toLocaleDateString('en-US', {
-    month: 'short', day: 'numeric',
-  });
+  const d = new Date(isoDate + 'T00:00:00');
+  return isNaN(d) ? 'Invalid Date' : _dateShort.format(d);
 }
 
 function showToast(message, type = '') {
@@ -1876,5 +1948,5 @@ const CSVService = {
    are exposed (the CSV tokenizer + formatters); the store methods need a live
    Supabase client and aren't unit-testable here. */
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { CSVService, isoLocal, formatCurrency, formatDate, formatDateShort };
+  module.exports = { TransactionStore, AccountStore, ShiftStore, SettingsStore, CSVService, isoLocal, formatCurrency, formatDate, formatDateShort };
 }

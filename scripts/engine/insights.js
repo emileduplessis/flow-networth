@@ -40,6 +40,7 @@ const InsightsEngine = {
       ? SummaryEngine
       : require('./summary.js').SummaryEngine;
 
+    const dayLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
     const DAY = 86400000;
     const startOfDay = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
     const iso = d => { const x = startOfDay(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`; };
@@ -121,7 +122,7 @@ const InsightsEngine = {
       const spread  = Math.min(band * vol * Math.sqrt(d), maxSpread);
       points.push({
         date,
-        label:   new Date(date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        label:   dayLabel.format(new Date(date + 'T00:00:00')),
         balance,
         lower:   balance - spread,
         upper:   balance + spread,

@@ -72,13 +72,21 @@
     </div>
   </div>
   <script>
+    /* signed in: open the database connection while the page is still loading */
+    try {
+      if (localStorage.getItem('sb-grttprtovyzmlaicowsv-auth-token')) {
+        var dbLink = document.createElement('link');
+        dbLink.rel = 'preconnect'; dbLink.crossOrigin = 'anonymous';
+        dbLink.href = 'https://grttprtovyzmlaicowsv.supabase.co';
+        document.head.appendChild(dbLink);
+      }
+    } catch (e) {}
     window.hideAppLoader = function () {
       var el = document.getElementById('app-loader');
       if (el) el.classList.add('is-hidden');
     };
-    window.addEventListener('load', function () {
-      requestAnimationFrame(function () { setTimeout(window.hideAppLoader, 120); });
-    });
+    /* the page is usable once its scripts have run; fonts and icons can follow */
+    document.addEventListener('DOMContentLoaded', function () { requestAnimationFrame(window.hideAppLoader); });
     setTimeout(function () { window.hideAppLoader(); }, 6000);
   </script>
 

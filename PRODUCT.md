@@ -57,7 +57,7 @@ WCAG AA. Keyboard navigation throughout. Sufficient contrast for body text (≥4
 - Supabase backend: `transactions`, `accounts`, `subscriptions`, `crypto_wallets` tables per user, plus a `user_settings` blob (currency, budgets, custom categories). Auth via `SupaAuth` wrapper (email/password).
 - Data layer in `scripts/data/store.js`: `TransactionStore`, `AccountStore`, `CategoryStore`, `BudgetStore`, `SubscriptionStore`, `SettingsStore`, plus `CSVService` and the currency/date formatters (crypto stores live in `crypto.js`).
 - Categories: hardcoded defaults + user **custom categories** (add/edit/icon/delete), persisted in the `user_settings` blob. `SubscriptionStore` is table-first with a settings-blob fallback that migrates into rows once the table exists.
-- Charts: most charts are hand-rolled canvas in `scripts/components/charts.js` (line, donut, bar). The subscriptions analytics page additionally uses **Chart.js** (CDN). Summary math in `scripts/engine/summary.js`.
+- Charts: most charts are hand-rolled canvas in `scripts/components/charts.js` (line, donut, bar). Summary math in `scripts/engine/summary.js`.
 - Centralized nav in `scripts/components/nav.js` (`NAV_ITEMS` → sidebar, topbar, bottom nav, Money hub). Shared UI (theme, sidebar, toasts, PWA SW registration) in `scripts/components/ui.js`.
 
 ### Design System — "Flow" (crypto-wallet mono, since 2026-06-13)

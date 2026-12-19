@@ -99,8 +99,8 @@ document.addEventListener('DOMContentLoaded', () => {
   /* --- Page transitions (nav + topbar + any internal link) --- */
   function navigateTo(href) {
     closeSidebar();
-    document.body.classList.add('page-exit');
-    setTimeout(() => { window.location.href = href; }, 130);
+    document.body.classList.add('page-exit');   /* fades while the next page is on its way */
+    window.location.href = href;
   }
 
   document.querySelectorAll(
@@ -113,6 +113,18 @@ document.addEventListener('DOMContentLoaded', () => {
       navigateTo(href);
     });
   });
+
+  /* Fetch a page when its link is hovered or pressed, so the click lands sooner.
+     Only the page itself is fetched; nothing on it runs until it's opened. */
+  if (HTMLScriptElement.supports?.('speculationrules')) {
+    const rules = document.createElement('script');
+    rules.type = 'speculationrules';
+    rules.textContent = JSON.stringify({ prefetch: [{
+      where: { and: [{ href_matches: '/*' }, { not: { href_matches: '/api/*' } }, { not: { href_matches: '/*\\?*' } }] },
+      eagerness: 'moderate',
+    }] });
+    document.head.appendChild(rules);
+  }
 
   /* --- Keyboard shortcuts --- */
   document.addEventListener('keydown', e => {

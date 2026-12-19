@@ -353,8 +353,8 @@ function render() {
    INIT
    ============================================================ */
 async function loadShifts() {
-  _shifts = await ShiftStore.getAll();
-  const paidIds = await PayoutStore.paidShiftIds();
+  const [shifts, paidIds] = await Promise.all([ShiftStore.getAll(), PayoutStore.paidShiftIds()]);
+  _shifts = shifts;
   _shifts.forEach(s => { s.paid = paidIds.has(s.id); });
 }
 

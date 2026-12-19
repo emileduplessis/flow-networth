@@ -71,8 +71,9 @@ async function getRecommendations(monthKey) {
 }
 
 async function renderBudgetPage() {
-  const { expCats, budgets, spending } = await loadMonthData(currentMonth);
-  const recs = await getRecommendations(currentMonth);
+  const [{ expCats, budgets, spending }, recs] = await Promise.all([
+    loadMonthData(currentMonth), getRecommendations(currentMonth),
+  ]);
 
   /* Month nav */
   document.getElementById('monthLabel').textContent = monthLabel(currentMonth);
@@ -274,6 +275,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   currentMonth = getMonthKey();
 
   try {
+    warmReads(loadMonthData(currentMonth), getRecommendations(currentMonth));
     await BudgetStore.load();
     await renderBudgetPage();
   } catch (err) {

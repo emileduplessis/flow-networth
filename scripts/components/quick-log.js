@@ -195,22 +195,31 @@ async function init(opts = {}) {
   _onLogged = opts.onLogged || null;
   if (!document.getElementById('quickLog')) return;
 
-  try {
-    if (typeof SettingsStore !== 'undefined') await SettingsStore.hydrateLocalDefaults();
-    _accounts   = await AccountStore.getAll();
-    _incomeCats = await CategoryStore.getByType('income');
-    _jobs       = (typeof JobStore !== 'undefined') ? await JobStore.getAll() : [];
-  } catch (_) { _accounts = []; _incomeCats = []; _jobs = []; }
-
+  /* the form works right away; only the two captions wait for data, and a
+     submit waits for the jobs and accounts it needs */
   _selected = todayISO();
-  setMode('hours');
   renderDays();
-  renderHint();
-  await renderStat();
-
   document.querySelectorAll('#qlMode .seg-btn').forEach(b =>
     b.addEventListener('click', () => setMode(b.dataset.mode)));
-  document.getElementById('quicklogForm')?.addEventListener('submit', submitForm);
+  const ready = loadOptions();
+  document.getElementById('quicklogForm')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    await ready;
+    submitForm(e);
+  });
+
+  await Promise.all([ready.then(() => setMode(_mode)), renderStat()]);
+}
+
+async function loadOptions() {
+  try {
+    if (typeof SettingsStore !== 'undefined') await SettingsStore.hydrateLocalDefaults();
+    [_accounts, _incomeCats, _jobs] = await Promise.all([
+      AccountStore.getAll(),
+      CategoryStore.getByType('income'),
+      (typeof JobStore !== 'undefined') ? JobStore.getAll() : [],
+    ]);
+  } catch (_) { _accounts = []; _incomeCats = []; _jobs = []; }
 }
 
 window.QuickLog = { init };

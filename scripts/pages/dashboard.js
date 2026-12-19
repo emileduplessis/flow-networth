@@ -1092,6 +1092,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   if (!user) return;            /* requireAuth redirected to login — keep the loader up */
 
+  /* start the lists now, alongside the settings they're shown with */
+  warmReads(TransactionStore.getAll(), AccountStore.getAll(), SubscriptionStore.getAll());
+  window.hideAppLoader?.();     /* the panels have their own placeholders */
+  /* Quick-log hours widget — refresh the dashboard after a shift is logged. */
+  QuickLog?.init({ onLogged: () => initDashboard() }).catch(console.error);
+
   /* pull synced settings, then the Projected balance mode + account */
   try { await SettingsStore.hydrateLocalDefaults(); } catch (_) {}
   await loadBalancePrefs();
@@ -1109,8 +1115,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     showErrorState('accountTiles', "Couldn't load your accounts. Check your connection.", () => location.reload());
     showErrorState('allocationList', 'Balances unavailable.');
     showErrorState('recentTransactions', 'Transactions unavailable.');
-  } finally {
-    window.hideAppLoader?.();   /* data rendered (or errored) — fade the boot screen out */
   }
 
   /* Focus question — a popup on an account's first login (never for guests),
@@ -1122,9 +1126,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   else startTour();
 
   initAccountReorder();
-
-  /* Quick-log hours widget — refresh the dashboard after a shift is logged. */
-  QuickLog?.init({ onLogged: () => initDashboard() }).catch(console.error);
 
   document.getElementById('balanceChartRange')?.addEventListener('change', () => renderBalanceChart().catch(console.error));
 
