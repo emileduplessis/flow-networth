@@ -923,18 +923,24 @@ function renderAccounts(accounts, balanceMap, allTx) {
   fillLastTileRow();
 }
 
-/* The tiles are hairline cells in an auto-fit grid: 5 accounts in a 4-wide
-   row left three empty grey cells beside the 5th. Stretch the last tile
-   across whatever its row has left. Re-run on resize (column count changes). */
+/* Every account tile keeps the same size. The tiles are hairline cells in an
+   auto-fit grid, so a short last row would show grey holes: one blank cell
+   covers what's left of it. Re-run on resize (column count changes). */
 function fillLastTileRow() {
   const el = document.getElementById('accountTiles');
   if (!el) return;
-  const tiles = [...el.querySelectorAll(':scope > .acct-tile')];
-  tiles.forEach(t => { t.style.gridColumn = ''; });
-  if (tiles.length < 2) return;
-  const cols = getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length;
-  const rem = tiles.length % cols;
-  if (cols > 1 && rem) tiles[tiles.length - 1].style.gridColumn = `span ${cols - rem + 1}`;
+  el.querySelector('.acct-tile-blank')?.remove();
+  const tiles = el.querySelectorAll(':scope > .acct-tile').length;
+  if (tiles < 2) return;
+  /* auto-fit collapses columns no tile reaches to 0px: those don't count */
+  const cols = getComputedStyle(el).gridTemplateColumns.split(' ').filter(c => parseFloat(c) > 0).length;
+  const rem = tiles % cols;
+  if (!rem) return;
+  const blank = document.createElement('div');
+  blank.className = 'acct-tile-blank';
+  blank.setAttribute('aria-hidden', 'true');
+  blank.style.gridColumn = `span ${cols - rem}`;
+  el.appendChild(blank);
 }
 let _tileResizeTimer = null;
 window.addEventListener('resize', () => {
