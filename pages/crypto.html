@@ -61,7 +61,7 @@
       <!-- The whole crypto side of things on one page. -->
       <div class="cx" id="cryptoPage">
 
-        <section class="cx-hero" aria-label="Portfolio">
+        <section class="cx-hero" id="cxHero" aria-label="Portfolio">
           <div class="cx-hero__top">
             <div>
               <div class="card-title">Crypto portfolio</div>
@@ -93,7 +93,6 @@
             <canvas id="cxChart" role="img" aria-label="Portfolio value over time"></canvas>
             <div class="cx-hero__empty" id="cxChartEmpty" hidden></div>
           </div>
-          <div class="cx-alloc" id="cryptoAlloc" aria-hidden="true"></div>
           <div class="cx-facts" id="cxFacts"></div>
           <p class="cx-note">Past values show the coins you hold today at past prices, not your buys and sells.</p>
         </section>
@@ -128,8 +127,75 @@
           </div>
         </div>
 
-        <section aria-labelledby="cxCoinsTitle">
-          <h2 class="card-title cx-title" id="cxCoinsTitle">Coins</h2>
+        <!-- Live market: needs no wallet (scripts/pages/crypto-market.js) -->
+        <section aria-labelledby="mkTitle">
+          <div class="mk-title">
+            <h2 class="card-title" id="mkTitle">Live market</h2>
+            <span class="mk-status" id="mkStatus" role="status"></span>
+          </div>
+          <div class="mk">
+            <div class="mk-panel">
+              <div class="mk-head">
+                <span class="cx-badge" id="mkBadge">BTC</span>
+                <div class="mk-head__id">
+                  <h3 id="mkName">Bitcoin</h3>
+                  <div class="mk-head__price font-display" id="mkPrice">—</div>
+                  <div class="cx-hero__change" id="mkChange"></div>
+                </div>
+                <div class="mk-head__controls">
+                <div class="seg-toggle" id="mkRange" role="group" aria-label="Time range">
+                  <button type="button" class="seg-btn" data-range="1h" aria-pressed="false">1H</button>
+                  <button type="button" class="seg-btn" data-range="1d" aria-pressed="false">1D</button>
+                  <button type="button" class="seg-btn" data-range="1w" aria-pressed="false">1W</button>
+                  <button type="button" class="seg-btn" data-range="1m" aria-pressed="false">1M</button>
+                  <button type="button" class="seg-btn" data-range="1y" aria-pressed="false">1Y</button>
+                </div>
+                <div class="seg-toggle" id="mkStyle" role="group" aria-label="Chart style">
+                  <button type="button" class="seg-btn" data-style="line" aria-pressed="false">Line</button>
+                  <button type="button" class="seg-btn" data-style="candles" aria-pressed="false">Candles</button>
+                </div>
+                </div>
+              </div>
+              <div class="mk-chart">
+                <canvas id="mkChart" role="img" aria-label="Price chart"></canvas>
+                <div class="cx-hero__empty" id="mkEmpty">Loading chart…</div>
+              </div>
+              <div class="cx-facts" id="mkFacts"></div>
+            </div>
+            <div class="mk-panel mk-list" id="mkList" role="group" aria-label="Choose a coin"></div>
+          </div>
+          <p class="mk-source" id="mkSource">Prices from Coinbase.</p>
+        </section>
+
+        <section class="mk-tools" aria-label="Crypto tools">
+          <div class="card">
+            <div class="card-header"><h3 class="card-title">Converter</h3></div>
+            <div class="mk-form">
+              <label class="mk-field mk-field--wide"><span>Coin</span><select class="form-control" id="cvCoin" data-coins></select></label>
+              <label class="mk-field"><span>Amount</span><input class="form-control" id="cvAmount" type="number" min="0" step="any" value="1" inputmode="decimal" /></label>
+              <label class="mk-field"><span id="cvFiatLabel">CAD</span><input class="form-control" id="cvFiat" type="number" min="0" step="any" inputmode="decimal" /></label>
+            </div>
+            <div class="mk-out mk-muted" id="cvRate"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h3 class="card-title">What if I had bought?</h3></div>
+            <div class="mk-form">
+              <label class="mk-field"><span>Coin</span><select class="form-control" id="wiCoin" data-coins></select></label>
+              <label class="mk-field"><span>Amount</span><input class="form-control" id="wiAmount" type="number" min="1" step="any" value="100" inputmode="decimal" /></label>
+              <label class="mk-field"><span>How often</span><select class="form-control" id="wiEvery"><option value="0">Once</option><option value="7">Weekly</option><option value="30" selected>Monthly</option></select></label>
+              <label class="mk-field"><span>Starting</span><select class="form-control" id="wiSince"><option value="182">6 months ago</option><option value="365" selected>1 year ago</option><option value="730">2 years ago</option><option value="1094">3 years ago</option></select></label>
+            </div>
+            <div class="mk-out" id="wiResult" aria-live="polite"><span class="mk-muted">Loading price history…</span></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h3 class="card-title">Market mood</h3></div>
+            <div class="mk-out mk-out--first" id="moodBody"><span class="mk-muted">Loading…</span></div>
+            <p class="mk-muted mk-foot">The Fear &amp; Greed Index from alternative.me. Low means investors are nervous, high means they are eager to buy.</p>
+          </div>
+        </section>
+
+        <section id="cxCoinsSection" aria-labelledby="cxCoinsTitle">
+          <h2 class="card-title cx-title" id="cxCoinsTitle">Your coins</h2>
           <div class="cx-coins" id="cxCoins">
           <div class="cx-coin" aria-hidden="true"><div class="skeleton skeleton-text" style="width:45%"></div><div class="cx-coin__chart"></div><div class="skeleton skeleton-text" style="width:80%"></div></div>
           <div class="cx-coin" aria-hidden="true"><div class="skeleton skeleton-text" style="width:45%"></div><div class="cx-coin__chart"></div><div class="skeleton skeleton-text" style="width:80%"></div></div>
@@ -156,10 +222,12 @@
   <script src="../scripts/data/supabase.js"></script>
   <script src="../scripts/data/store.js"></script>
   <script src="../scripts/data/crypto.js"></script>
+  <script src="../scripts/data/market.js"></script>
   <script src="../scripts/components/charts.js"></script>
   <script src="../scripts/components/nav.js"></script>
   <script src="../scripts/components/ui.js"></script>
   <script src="../scripts/components/dialog.js"></script>
   <script src="../scripts/pages/crypto.js"></script>
+  <script src="../scripts/pages/crypto-market.js"></script>
 </body>
 </html>

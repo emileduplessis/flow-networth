@@ -511,6 +511,25 @@ body.addtx-open { overflow: hidden; }
 .link--sm:hover { color: var(--color-primary); text-decoration: none; }
 
 /* ============================================================
+   CATEGORY ROWS — the list beside a category donut (Cash Flow, Subscriptions)
+   ============================================================ */
+.cf-cat {
+  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; gap: 6px 10px;
+  padding: 7px 0; color: var(--color-text); text-decoration: none;
+}
+.cf-cat__icon { display: flex; justify-content: center; }
+.cf-cat__name { font-size: 0.8125rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-cat:hover .cf-cat__name { text-decoration: underline; text-underline-offset: 3px; }
+.cf-cat:focus-visible { outline: 1px solid var(--color-text); outline-offset: 2px; }
+.cf-cat__pct { font-size: 0.75rem; color: var(--color-text-muted); }
+.cf-cat__amt { font-size: 0.8125rem; font-weight: 600; min-width: 84px; text-align: right; }
+.cf-cat__bar { grid-column: 1 / -1; height: 3px; background: var(--color-surface-2); }
+.cf-cat__bar > span { display: block; height: 100%; min-width: 2px; }
+button.cf-cat { width: 100%; background: none; border: 0; font: inherit; text-align: left; cursor: pointer; }
+button.cf-cat .cf-cat__icon { color: var(--color-text-muted); }
+div.cf-cat:hover .cf-cat__name { text-decoration: none; }
+
+/* ============================================================
    CRYPTO PAGE — its own dashboard: a portfolio panel with a full-width
    chart, a card per coin, and the wallets. --coin carries each coin's hue.
    ============================================================ */
@@ -531,14 +550,79 @@ body.addtx-open { overflow: hidden; }
 .cx-hero__chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cx-hero__empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; font-size: 0.8125rem; color: var(--color-text-muted); }
 .cx-hero__empty[hidden] { display: none; }
-.cx-alloc { display: flex; gap: 2px; height: 5px; background: var(--color-border); }
-.cx-alloc span { min-width: 3px; }
-.cx-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); min-height: 72px; }
+.cx-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); min-height: 72px; border-top: 1px solid var(--color-border); }
 .cx-fact { padding: 15px 28px; }
 .cx-fact + .cx-fact { border-left: 1px solid var(--color-border); }
 .cx-fact__k { font-size: 0.75rem; color: var(--color-text-muted); margin-bottom: 3px; }
 .cx-fact__v { font-size: 0.9375rem; font-weight: 600; color: var(--color-text); }
 .cx-note { margin: 0; padding: 10px 28px; border-top: 1px solid var(--color-border); font-size: 0.75rem; color: var(--color-text-muted); }
+
+/* no wallets: just the invitation */
+.cx-hero--none .cx-hero__controls, .cx-hero--none .cx-hero__chart,
+.cx-hero--none .cx-facts, .cx-hero--none .cx-note, .cx-hero--none .cx-status { display: none; }
+.cx-hero--none .cx-hero__top { padding-bottom: 22px; align-items: center; }
+.cx-hero--none .cx-hero__total { font-size: 1.5rem; }
+
+/* live market: chart left, coins right, same split as Cash Flow */
+.mk-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.mk-status { display: flex; align-items: center; gap: 7px; font-size: 0.75rem; color: var(--color-text-muted); }
+.mk-status::before { content: ''; width: 7px; height: 7px; background: var(--color-text-light); }
+.mk-status:empty::before { display: none; }
+.mk-status[data-state="live"]::before { background: var(--color-income); animation: mkPulse 2s ease-in-out infinite; }
+.mk-status[data-state="offline"]::before { background: var(--color-expense); }
+@keyframes mkPulse { 50% { opacity: 0.35; } }
+.mk { display: grid; gap: 12px; }
+.mk-panel { border: 1px solid var(--color-border); background: var(--color-surface); min-width: 0; }
+.mk-head { --coin: var(--color-text-muted); display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; padding: 20px 22px 0; }
+.mk-head__id { flex: 1; min-width: 190px; }
+.mk-head__id h3 { margin: 0; font-size: 0.8125rem; font-weight: 500; line-height: 1.3; color: var(--color-text-muted); }
+.mk-head__price { width: fit-content; font-size: 1.875rem; font-weight: 600; line-height: 1.25; color: var(--color-text); }
+.mk-head__controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.mk-chart { position: relative; height: 300px; margin: 10px 14px 0 22px; }
+.mk-chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mk-list { display: flex; flex-direction: column; }
+.mk-row {
+  flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto 78px; align-items: center; gap: 10px;
+  min-height: 46px; padding: 6px 16px; text-align: left; color: var(--color-text); border-left: 2px solid transparent;
+}
+.mk-row + .mk-row { border-top: 1px solid var(--color-border-light); }
+.mk-row:hover { background: var(--color-surface-2); }
+.mk-row.active { background: var(--color-surface-2); border-left-color: var(--color-text); }
+.mk-row:focus-visible { outline: 1px solid var(--color-text); outline-offset: -2px; }
+.mk-row__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-row__name b { font-size: 0.875rem; font-weight: 600; }
+.mk-row__name span { margin-left: 8px; font-size: 0.75rem; color: var(--color-text-muted); }
+.mk-row__price { font-family: var(--font-display); font-size: 0.8125rem; font-weight: 600; letter-spacing: -0.03em; }
+.mk-row__chg { text-align: right; }
+.mk-row__chg .delta { font-size: 0.75rem; white-space: nowrap; }
+.mk-up { animation: mkUp 0.9s ease-out; }
+.mk-down { animation: mkDown 0.9s ease-out; }
+@keyframes mkUp { from { color: var(--color-income); } }
+@keyframes mkDown { from { color: var(--color-expense); } }
+@media (prefers-reduced-motion: reduce) { .mk-up, .mk-down, .mk-status::before { animation: none !important; } }
+.mk-source { margin: 8px 0 0; font-size: 0.75rem; color: var(--color-text-muted); }
+@media (min-width: 1200px) { .mk { grid-template-columns: minmax(0, 1fr) 370px; } }
+
+.mk-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.mk-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.mk-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.mk-field--wide { grid-column: 1 / -1; }
+.mk-field > span { font-size: 0.75rem; color: var(--color-text-muted); }
+.mk-out { margin-top: 16px; font-size: 0.8125rem; color: var(--color-text); }
+.mk-out--first { margin-top: 0; }
+.mk-muted { font-size: 0.8125rem; color: var(--color-text-muted); }
+.mk-result { font-size: 1.5rem; font-weight: 600; line-height: 1.3; color: var(--color-text); }
+.mk-result small { font-size: 0.8125rem; font-weight: 500; color: var(--color-text-muted); }
+.mk-foot { margin: 14px 0 0; font-size: 0.75rem; }
+.mk-mood { position: relative; height: 4px; margin: 14px 0 6px; background: var(--color-border); }
+.mk-mood span { position: absolute; top: -5px; width: 4px; height: 14px; margin-left: -2px; background: var(--color-text); }
+.mk-mood__ends { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 0.75rem; color: var(--color-text-muted); }
+@media (max-width: 700px) {
+  .mk-head { padding: 16px 16px 0; }
+  .mk-head__controls { width: 100%; justify-content: space-between; }
+  .mk-head__controls .seg-btn { padding: 8px 9px; letter-spacing: 0.05em; }
+  .mk-chart { height: 240px; margin: 10px 8px 0 16px; }
+}
 
 .cx-title { margin: 0 0 12px; }
 .cx-badge {

@@ -9,6 +9,14 @@ const Charts = {
     '#5b8def','#8b5cf6','#67b7c9','#ec4899','#52525b',
   ],
 
+  /* Category hues, in a fixed order checked for colour-blind separation between
+     neighbours. Past these, categories share one neutral slice. */
+  CAT_COLORS: {
+    dark:  ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef'],
+    light: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2'],
+  },
+  catColors() { return this.CAT_COLORS[this._isLight() ? 'light' : 'dark']; },
+
   _state: {},
 
   /* First draw: set pixel buffer from layout size. Subsequent redraws: only clearRect. */
@@ -606,6 +614,117 @@ const Charts = {
       if (s.hoverIdx !== idx) { s.hoverIdx = idx; redraw(); }
     };
     canvas.onmouseleave = () => { if (s.hoverIdx !== -1) { s.hoverIdx = -1; redraw(); } };
+  },
+
+  /* ── PRICE CHART ─────────────────────────────────────────────
+     A live price as a line or candles, with the current price marked.
+     bars: [{ o, h, l, c, label, tick }]. Call it again with fresh bars as
+     prices move: it redraws in place and keeps the crosshair where it is. */
+  drawPriceChart(canvasId, bars, { candles = false, format = v => this._fmt(v), axis = format } = {}) {
+    const canvas = document.getElementById(canvasId);
+    let s = this._state[canvasId];
+    if (!canvas || bars.length < 2) return;
+    if (s?.type !== 'price' || s._w !== canvas.offsetWidth || s._h !== canvas.offsetHeight) {
+      const r = this._setup(canvasId);
+      if (!r) return;
+      s = this._state[canvasId] = { type: 'price', hoverIdx: -1, _ctx: r.ctx, _w: r.w, _h: r.h, _canvas: r.canvas };
+    }
+    s.data = bars;
+    s.draw = () => this._paintPrice(s, candles, format, axis);
+    s.draw();
+    canvas.style.cursor = 'crosshair';
+    canvas.onmousemove = e => {
+      const x = e.clientX - canvas.getBoundingClientRect().left;
+      const i = Math.max(0, Math.min(s.data.length - 1, Math.floor((x / (s._w - s.right)) * s.data.length)));
+      if (s.hoverIdx !== i) { s.hoverIdx = i; s.draw(); }
+    };
+    canvas.onmouseleave = () => { s.hoverIdx = -1; s.draw(); };
+  },
+  _paintPrice(s, candles, format, axis) {
+    const { ctx, w, h } = this._clear(s);
+    const bars = s.data, n = bars.length;
+    const top = 12, bottom = 30, ch = h - top - bottom, base = top + ch;
+    const min = Math.min(...bars.map(b => candles ? b.l : b.c)), max = Math.max(...bars.map(b => candles ? b.h : b.c));
+    const span = (max - min) || max * 0.01 || 1;
+    const lo = Math.max(0, min - span * 0.08), range = max + span * 0.08 - lo;
+    const toY = v => base - ((v - lo) / range) * ch;
+
+    /* scale on the right, beside the current price */
+    ctx.font = '11px "Inter", sans-serif';
+    const ticks = [0, 1, 2, 3, 4].map(g => lo + (g / 4) * range);
+    const now = bars[n - 1].c;
+    const right = s.right = Math.ceil(Math.max(...[...ticks, now].map(v => ctx.measureText(axis(v)).width))) + 20;
+    const cw = w - right, slot = cw / n;
+    const toX = i => (i + 0.5) * slot;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = this._gridColor(); ctx.lineWidth = 1;
+    const nowY = toY(now);
+    ticks.forEach(v => {
+      const y = toY(v);
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cw, y); ctx.stroke();
+      ctx.fillStyle = this._textColor();
+      if (Math.abs(y - nowY) > 16) ctx.fillText(axis(v), cw + 10, y);
+    });
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    const labels = Math.max(2, Math.min(8, Math.floor(cw / 80)));
+    let prev = '';
+    for (let k = 0; k < labels; k++) {
+      const i = Math.floor(((k + 0.5) / labels) * n);
+      if (bars[i].tick !== prev) ctx.fillText(bars[i].tick, toX(i), h - 8);
+      prev = bars[i].tick;
+    }
+
+    if (candles) {
+      const body = Math.max(1, Math.min(14, slot * 0.64));
+      bars.forEach((b, i) => {
+        const x = toX(i), yo = toY(b.o), yc = toY(b.c);
+        ctx.fillStyle = ctx.strokeStyle = b.c >= b.o ? this._income() : this._expense();
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x, toY(b.h)); ctx.lineTo(x, toY(b.l)); ctx.stroke();
+        ctx.fillRect(x - body / 2, Math.min(yo, yc), body, Math.max(1, Math.abs(yc - yo)));
+      });
+    } else {
+      const trace = () => bars.forEach((b, i) => ctx[i ? 'lineTo' : 'moveTo'](toX(i), toY(b.c)));
+      const grad = ctx.createLinearGradient(0, top, 0, base);
+      grad.addColorStop(0, this._mono(0.13)); grad.addColorStop(1, this._mono(0));
+      ctx.beginPath(); trace();
+      ctx.lineTo(toX(n - 1), base); ctx.lineTo(toX(0), base); ctx.closePath();
+      ctx.fillStyle = grad; ctx.fill();
+      ctx.beginPath(); trace();
+      ctx.strokeStyle = this._lineColor(); ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+    }
+
+    /* current price */
+    ctx.strokeStyle = this._mono(0.4); ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(0, nowY); ctx.lineTo(cw, nowY); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = this._lineColor(); ctx.fillRect(cw + 2, nowY - 10, right - 2, 20);
+    ctx.fillStyle = this._surface(); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold 11px "Inter", sans-serif'; ctx.fillText(axis(now), cw + 9, nowY);
+
+    if (s.hoverIdx < 0 || s.hoverIdx >= n) return;
+    const b = bars[s.hoverIdx], x = toX(s.hoverIdx);
+    ctx.strokeStyle = this._mono(0.25); ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, base); ctx.stroke(); ctx.setLineDash([]);
+    if (!candles) {
+      ctx.beginPath(); ctx.arc(x, toY(b.c), 5, 0, Math.PI * 2);
+      ctx.fillStyle = this._lineColor(); ctx.fill();
+      ctx.strokeStyle = this._surface(); ctx.lineWidth = 2; ctx.stroke();
+    }
+    const rows = candles ? [['Open', b.o], ['High', b.h], ['Low', b.l], ['Close', b.c]] : [['Price', b.c]];
+    ctx.font = 'bold 11px "Inter", sans-serif';
+    const bw = Math.max(ctx.measureText(b.label).width + 24, ...rows.map(([, v]) => ctx.measureText(format(v)).width + 72));
+    const bh = 30 + rows.length * 18, by = 6;
+    let bx = x + 14;
+    if (bx + bw > cw) bx = Math.max(4, x - bw - 14);
+    ctx.fillStyle = this._tooltipBg(); ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = this._tooltipBorder(); ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, bh);
+    ctx.font = '11px "Inter", sans-serif'; ctx.fillStyle = this._textLight();
+    ctx.fillText(b.label, bx + 12, by + 14);
+    rows.forEach(([k, v], i) => {
+      const y = by + 34 + i * 18;
+      ctx.textAlign = 'left'; ctx.font = '11px "Inter", sans-serif'; ctx.fillStyle = this._textLight(); ctx.fillText(k, bx + 12, y);
+      ctx.textAlign = 'right'; ctx.font = 'bold 11px "Inter", sans-serif'; ctx.fillStyle = this._textStrong(); ctx.fillText(format(v), bx + bw - 12, y);
+    });
   },
 
   /* ── DONUT CHART ─────────────────────────────────────────── */

@@ -14,13 +14,6 @@ let showAllCats = false;
 let _data = null;                             /* latest { allTx, rangeTx, from, to } */
 let _loadSeq = 0, _catSeq = 0;                /* drop async renders a newer one replaced */
 
-/* Category hues, in a fixed order checked for colour-blind separation between
-   neighbours. Past these, categories share one neutral slice. */
-const CAT_COLORS = {
-  dark:  ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef'],
-  light: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2'],
-};
-
 try {
   if (localStorage.getItem(VIEW_KEY) === 'each') view = 'each';
 } catch (_) {}
@@ -125,7 +118,7 @@ async function renderCategories() {
     return;
   }
 
-  const hues  = CAT_COLORS[document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'];
+  const hues  = Charts.catColors();
   const gray  = Charts._textColor();
   const total = byCategory.reduce((sum, b) => sum + b.total, 0);
   const rows  = byCategory.map((b, i) => ({

@@ -116,7 +116,8 @@
             </div>
           </div>
 
-          <!-- Right: add/edit form -->
+          <!-- Right: add/edit form while open, otherwise the category split -->
+          <div class="subs-side">
           <div class="card subs-form-card" id="subFormCard" style="display:none;">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;">
               <h2 style="font-size:.9375rem;font-weight:700;margin:0;" id="formTitle">New subscription</h2>
@@ -189,6 +190,16 @@
               </div>
             </form>
           </div>
+
+          <div class="card subs-cats">
+            <div class="card-header"><h3 class="card-title">By category</h3></div>
+            <div class="subs-cats__donut" id="catDonut">
+              <canvas id="catCanvas" role="img" aria-label="Monthly subscription cost by category"></canvas>
+              <div class="chart-skeleton chart-skeleton--donut" id="catSkeleton"></div>
+            </div>
+            <div id="catLegend"></div>
+          </div>
+          </div>
         </div>
 
         <!-- Analytics section -->
@@ -235,29 +246,6 @@
               </div>
             </div>
 
-            <!-- Category breakdown -->
-            <div class="card subs-chart-card">
-              <div class="card-header">
-                <h3 class="card-title">By category</h3>
-              </div>
-              <div style="position:relative;height:180px;">
-                <canvas id="catCanvas" role="img" aria-label="Subscriptions by category donut chart"></canvas>
-                <div class="chart-skeleton chart-skeleton--donut" id="catSkeleton"></div>
-              </div>
-              <div id="catLegend" style="margin-top:12px;display:flex;flex-direction:column;gap:6px;"></div>
-            </div>
-
-            <!-- Pattern alerts -->
-            <div class="card" style="padding:0;overflow:hidden;">
-              <div class="card-header" style="padding:14px 20px;">
-                <h3 class="card-title">Pattern insights</h3>
-              </div>
-              <div id="patternList" style="padding:0 0 4px;">
-                <div style="padding:14px 20px;" aria-hidden="true"><div class="skeleton skeleton-text" style="width:72%"></div><div class="skeleton skeleton-text" style="width:48%;margin-bottom:0;height:11px"></div></div>
-                <div style="padding:14px 20px;" aria-hidden="true"><div class="skeleton skeleton-text" style="width:60%"></div><div class="skeleton skeleton-text" style="width:38%;margin-bottom:0;height:11px"></div></div>
-              </div>
-            </div>
-
           </div>
         </div>
 
@@ -274,6 +262,7 @@
   <script src="/scripts/vendor/chart-4.5.1.umd.min.js"></script>
   <script src="../scripts/data/supabase.js"></script>
   <script src="../scripts/data/store.js"></script>
+  <script src="../scripts/components/charts.js"></script>
   <script src="../scripts/components/icons.js"></script>
   <script src="../scripts/components/nav.js"></script>
   <script src="../scripts/components/ui.js"></script>

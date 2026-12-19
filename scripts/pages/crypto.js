@@ -125,8 +125,7 @@ function sparkSVG(values, color) {
 function renderHero({ quiet = false } = {}) {
   const series = portfolioSeries();
   const h = holdings();
-  const value = c => (h[c] || 0) * (priceOf(c) || 0);
-  const held  = Object.keys(h).filter(c => h[c] > 0).sort((a, b) => value(b) - value(a));
+  const held = Object.keys(h).filter(c => h[c] > 0);
 
   $('cryptoTotal').textContent = fmtUnit(inUnit(_snap.total)) + (_snap.anyMissing ? ' +' : '');
 
@@ -148,15 +147,10 @@ function renderHero({ quiet = false } = {}) {
   } else {
     Charts.clear('cxChart');
     empty.hidden = false;
-    empty.textContent = !_snap.wallets.length ? 'Your portfolio chart appears here once you add a wallet.'
-      : !held.length ? (_snap.anyMissing ? "Couldn't reach your wallets. Try refreshing." : 'These wallets are empty.')
+    empty.textContent = !held.length ? (_snap.anyMissing ? "Couldn't reach your wallets. Try refreshing." : 'These wallets are empty.')
       : _chartsPending ? 'Loading price history…'
       : 'Price history is unavailable right now. Try again in a minute.';
   }
-
-  const total = held.reduce((s, c) => s + value(c), 0);
-  $('cryptoAlloc').innerHTML = total ? held.map(c =>
-    `<span style="width:${(value(c) / total) * 100}%;background:${coinColor(c)}"></span>`).join('') : '';
 
   /* at-a-glance facts for the range */
   const vals = series?.map(p => p.value);
@@ -181,8 +175,10 @@ function rangeChange(chain) {
 function renderCoins() {
   const h = holdings();
   const total = _snap?.total || 0;
-  $('cxCoins').innerHTML = Object.keys(CHAINS).map(c => {
-    const chain = CHAINS[c], price = priceOf(c), amount = h[c] || 0, s = spark(c);
+  const held = Object.keys(CHAINS).filter(c => h[c] > 0);
+  $('cxCoinsSection').hidden = !held.length;
+  $('cxCoins').innerHTML = held.map(c => {
+    const chain = CHAINS[c], price = priceOf(c), amount = h[c], s = spark(c);
     const all   = isNum(price) ? [...s, price] : s;
     const value = isNum(price) ? amount * price : null;
     const stat  = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
@@ -190,15 +186,15 @@ function renderCoins() {
       <article class="cx-coin" style="--coin:${coinColor(c)}">
         <header class="cx-coin__head">
           <span class="cx-badge">${chain.symbol}</span>
-          <div class="cx-coin__name"><h3>${chain.label}</h3><span>${amount > 0 ? `${trimAmount(amount, chain.decimals)} ${chain.symbol}` : 'Not held'}</span></div>
+          <div class="cx-coin__name"><h3>${chain.label}</h3><span>${trimAmount(amount, chain.decimals)} ${chain.symbol}</span></div>
           <div class="cx-coin__price"><b>${isNum(price) ? formatCurrency(price) : '—'}</b>${deltaHTML(rangeChange(c))}</div>
         </header>
         <div class="cx-coin__chart">${sparkSVG(s, coinColor(c))}</div>
         <dl class="cx-coin__stats">
           ${stat('High', all.length ? formatCurrency(Math.max(_charts[c]?.high || 0, ...all)) : '—')}
           ${stat('Low',  all.length ? formatCurrency(Math.min(_charts[c]?.low || Infinity, ...all)) : '—')}
-          ${stat('Your value', amount > 0 ? fmtUnit(inUnit(value)) : '—')}
-          ${stat('Share', amount > 0 && total && isNum(value) ? `${((value / total) * 100).toFixed(1)}%` : '—')}
+          ${stat('Your value', fmtUnit(inUnit(value)))}
+          ${stat('Share', total && isNum(value) ? `${((value / total) * 100).toFixed(1)}%` : '—')}
         </dl>
       </article>`;
   }).join('');
@@ -254,7 +250,14 @@ function syncToggles() {
 function render(opts) {
   if (!_snap) return;
   syncToggles();
-  renderHero(opts);
+  /* with no wallets the portfolio shrinks to an invitation; the live market
+     below it works either way */
+  $('cxHero').classList.toggle('cx-hero--none', !_snap.wallets.length);
+  if (_snap.wallets.length) renderHero(opts);
+  else {
+    $('cryptoTotal').textContent = 'No wallets yet';
+    $('cryptoHeroChange').innerHTML = '<span class="cx-hero__diff">Add one to follow your own coins. Everything below works without it.</span>';
+  }
   renderCoins();
   /* don't wipe a rename in progress */
   if (!document.querySelector('.crypto-rename-input')) renderWallets();
@@ -289,7 +292,6 @@ async function loadWallets() {
     const failed = snap.items.some(it => it.error || it.stale);
     status.textContent = failed ? 'Some values are from an earlier update'
       : `Updated ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
-    if (!wallets.length) openAddPanel(true);
     render({ quiet: true });
   } catch (e) {
     if (seq !== _loadSeq) return;
@@ -428,7 +430,7 @@ function wireControls() {
     if (window.innerWidth === width) return;
     width = window.innerWidth;
     clearTimeout(timer);
-    timer = setTimeout(() => { if (_snap) renderHero({ quiet: true }); }, 150);
+    timer = setTimeout(() => { if (_snap?.wallets.length) renderHero({ quiet: true }); }, 150);
   });
 }
 
@@ -439,7 +441,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   wireControls();
   syncToggles();
   const last = CryptoBalances.cachedSnapshot(user.id);   /* show last known values at once */
-  if (last?.wallets.length) _snap = last;
+  if (last) _snap = last;
   loadWallets();
   loadCharts();
 });

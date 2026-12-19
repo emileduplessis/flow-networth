@@ -327,11 +327,12 @@ function hideForm() {
   const card = document.getElementById('subFormCard');
   document.querySelector('.subs-main-grid')?.classList.remove('form-open');
   if (card) card.style.display = 'none';
+  drawCategories();   /* it may have been hidden behind the form when last drawn */
 }
 
 /* ---- analytics ---- */
 let _trendChart = null;
-let _catChart   = null;
+let _catSlices  = [];
 
 function chartTheme() {
   return {
@@ -445,153 +446,58 @@ async function renderAnalytics(subs) {
     }
   }
 
-  /* ---- category breakdown ---- */
-  const catMap = {};
-  const active = subs.filter(s => s.active !== false);
-  active.forEach(s => {
-    const key = s.categoryId || '__none__';
-    catMap[key] = (catMap[key] || 0) + monthlyEquiv(s);
+}
+
+/* The monthly cost split, like Cash Flow: the top categories get a hue, the
+   rest share one neutral colour. */
+async function renderCategories(subs) {
+  const totals = {};
+  subs.filter(s => s.active !== false).forEach(s => {
+    const key = s.categoryId || '';
+    totals[key] = (totals[key] || 0) + monthlyEquiv(s);
   });
-  const catEntries = Object.entries(catMap).sort((a,b) => b[1] - a[1]);
-  const cats = await CategoryStore.getAll();
-  const catLookup = Object.fromEntries(cats.map(c => [c.id, c]));
+  const cats = Object.fromEntries((await CategoryStore.getAll()).map(c => [c.id, c]));
+  const hues = Charts.catColors();
+  const rows = Object.entries(totals).sort((a, b) => b[1] - a[1]).map(([id, value], i) => ({
+    cat: cats[id], value, label: cats[id]?.name || 'Uncategorized', color: hues[i] || Charts._textColor(),
+  }));
+  const total = rows.reduce((sum, r) => sum + r.value, 0);
 
   document.getElementById('catSkeleton').style.display = 'none';
-  const catCtx = document.getElementById('catCanvas').getContext('2d');
-  if (_catChart) _catChart.destroy();
-
-  if (!catEntries.length) {
-    catCtx.canvas.style.display = 'none';
-  } else {
-    catCtx.canvas.style.display = '';
-    _catChart = new Chart(catCtx, {
-      type: 'doughnut',
-      data: {
-        labels: catEntries.map(([id]) => catLookup[id]?.name || 'Uncategorized'),
-        datasets: [{
-          data: catEntries.map(([,v]) => v),
-          backgroundColor: catEntries.map((_, i) => SUB_COLORS[i % SUB_COLORS.length]),
-          borderWidth: 0,
-          hoverOffset: 4,
-        }],
-      },
-      options: (() => { const th = chartTheme(); return {
-        responsive: true, maintainAspectRatio: false,
-        cutout: '68%',
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            callbacks: { label: ctx => `${ctx.label}: ${formatCurrency(ctx.raw)}/mo` },
-            backgroundColor: th.tooltipBg, titleColor: th.tooltipTitle, bodyColor: th.tooltipBody,
-            borderColor: th.tooltipBorder, borderWidth: 1,
-          },
-        },
-      }; })(),
-    });
-
-    const legendEl = document.getElementById('catLegend');
-    if (legendEl) {
-      legendEl.innerHTML = catEntries.map(([id, val], i) => {
-        const name = escapeHTML(catLookup[id]?.name) || 'Uncategorized';
-        const icon = categoryIconHTML(catLookup[id], 14);
-        return `
-          <div style="display:flex;align-items:center;gap:8px;">
-            <span style="width:8px;height:8px;border-radius:50%;background:${SUB_COLORS[i % SUB_COLORS.length]};flex-shrink:0;"></span>
-            <span style="font-size:.8125rem;color:var(--color-text-muted);flex:1;display:inline-flex;align-items:center;gap:5px;">${icon}${name}</span>
-            <span style="font-size:.8125rem;font-weight:600;color:var(--color-text);">${formatCurrency(val)}/mo</span>
-          </div>`;
-      }).join('');
-    }
-  }
-
-  /* ---- pattern insights ---- */
-  renderPatternInsights(subs, allTx);
-}
-
-function renderPatternInsights(subs, allTx) {
-  const patternEl = document.getElementById('patternList');
-  if (!patternEl) return;
-
-  const insights = [];
-
-  subs.filter(s => s.active !== false).forEach(sub => {
-    const nameLower = sub.name.toLowerCase();
-    const related = allTx
-      .filter(tx => tx.type === 'expense' && (tx.note || '').toLowerCase() === nameLower)
-      .sort((a,b) => a.date.localeCompare(b.date));
-
-    if (related.length < 2) return;
-
-    /* price change detection */
-    const amounts = [...new Set(related.map(t => t.amount))];
-    if (amounts.length > 1) {
-      const first = related[0].amount;
-      const last  = related[related.length - 1].amount;
-      if (last !== first) {
-        const diff = last - first;
-        const pct  = Math.round(Math.abs(diff) / first * 100);
-        insights.push({
-          icon: diff > 0 ? '📈' : '📉',
-          color: diff > 0 ? 'var(--color-expense)' : 'var(--color-income)',
-          text: `<strong>${escapeHTML(sub.name)}</strong> ${diff > 0 ? 'increased' : 'decreased'} by ${formatCurrency(Math.abs(diff))} (${pct}%) since ${formatDateShort(related[0].date)}.`,
-        });
-      }
-    }
-
-    /* usage frequency check: less than expected logs */
-    const months = Math.max(1, Math.round(
-      (new Date(related[related.length-1].date) - new Date(related[0].date)) / (1000*60*60*24*30)
-    ));
-    const expected = Math.max(1, sub.frequency === 'yearly' ? Math.floor(months/12) : sub.frequency === 'weekly' ? months*4 : months);
-    if (related.length < expected * 0.6 && expected > 2) {
-      insights.push({
-        icon: '⚠️',
-        color: '#d4a64a',
-        text: `<strong>${escapeHTML(sub.name)}</strong> was logged ${related.length} time${related.length!==1?'s':''} but expected ~${expected} over ${months} months. Check if it's still active.`,
-      });
-    }
-  });
-
-  /* total subscription spend trend */
-  const thisMonth = todayISO().slice(0,7);
-  const lastMonth = (() => { const d=new Date(); d.setMonth(d.getMonth()-1); return d.toISOString().slice(0,7); })();
-  const subNames = new Set(subs.map(s => s.name.toLowerCase()));
-  const sumMonth = (m) => allTx
-    .filter(tx => tx.type==='expense' && tx.date.startsWith(m) && (
-      (tx.tags||[]).includes('subscription') || subNames.has((tx.note||'').toLowerCase())
-    ))
-    .reduce((s, tx) => s + tx.amount, 0);
-  const thisTotal = sumMonth(thisMonth);
-  const lastTotal = sumMonth(lastMonth);
-  if (lastTotal > 0 && thisTotal > 0) {
-    const diff = thisTotal - lastTotal;
-    if (Math.abs(diff) > 1) {
-      insights.push({
-        icon: diff > 0 ? '💸' : '✅',
-        color: diff > 0 ? 'var(--color-expense)' : 'var(--color-income)',
-        text: `Total subscription spend is <strong>${formatCurrency(Math.abs(diff))} ${diff > 0 ? 'higher' : 'lower'}</strong> than last month.`,
-      });
-    }
-  }
-
-  if (!insights.length) {
-    patternEl.innerHTML = `<div style="padding:20px 20px;font-size:.8125rem;color:var(--color-text-muted);">No patterns detected yet — insights appear after a few months of logged transactions.</div>`;
+  document.getElementById('catDonut').hidden = !rows.length;
+  const legend = document.getElementById('catLegend');
+  if (!rows.length) {
+    legend.innerHTML = '<div style="padding:24px 0;text-align:center;font-size:.8125rem;color:var(--color-text-muted);">Add a subscription to see where the money goes.</div>';
     return;
   }
-
-  patternEl.innerHTML = insights.map(ins => `
-    <div class="subs-insight-row">
-      <span class="subs-insight-row__icon">${ins.icon}</span>
-      <span style="font-size:.8125rem;color:var(--color-text-muted);line-height:1.5;">${ins.text}</span>
-    </div>`).join('');
+  const top = rows.slice(0, hues.length), rest = rows.slice(hues.length);
+  _catSlices = rest.length
+    ? [...top, { label: `${rest.length} more`, value: rest.reduce((sum, r) => sum + r.value, 0), color: Charts._textColor() }] : top;
+  drawCategories();
+  legend.innerHTML = rows.map(r => {
+    const pct = total ? (r.value / total) * 100 : 0;
+    return `
+      <div class="cf-cat">
+        <span class="cf-cat__icon">${categoryIconHTML(r.cat, 18)}</span>
+        <span class="cf-cat__name">${escapeHTML(r.label)}</span>
+        <span class="cf-cat__pct">${pct < 1 ? '&lt;1' : Math.round(pct)}%</span>
+        <span class="cf-cat__amt font-display">${formatCurrency(r.value)}</span>
+        <span class="cf-cat__bar"><span style="width:${pct}%;background:${r.color}"></span></span>
+      </div>`;
+  }).join('');
 }
+function drawCategories() {
+  if (_catSlices.length) Charts.drawDonutChart('catCanvas', _catSlices, false, 'Per month');
+}
+let _catResize;
+window.addEventListener('resize', () => { clearTimeout(_catResize); _catResize = setTimeout(drawCategories, 150); });
 
 /* ---- main render ---- */
 async function renderPage() {
   const subs = await SubscriptionStore.getAll();
   renderStats(subs);
   renderList(subs);
-  await renderAnalytics(subs);
+  await Promise.all([renderCategories(subs), renderAnalytics(subs)]);
 }
 
 /* ---- form helpers ---- */
@@ -627,7 +533,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     ['statMonthly', 'statYearly', 'statActive', 'statDue'].forEach(id => setText(id, '—'));
     showErrorState('subsList', "Couldn't load your subscriptions. " + (err.message || ''), () => location.reload());
     showErrorState('upcomingList', 'Upcoming bills unavailable.');
-    showErrorState('patternList', 'Insights unavailable.');
     ['trendSkeleton', 'catSkeleton'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
