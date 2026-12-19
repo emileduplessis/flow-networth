@@ -620,48 +620,31 @@ div.cf-cat:hover .cf-cat__name { text-decoration: none; }
   .mk-chart { height: 240px; margin: 10px 8px 0 16px; }
 }
 
-.cx-title { margin: 0 0 12px; }
 .cx-badge {
   display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0;
   border: 1px solid color-mix(in srgb, var(--coin) 45%, var(--color-border));
   font-family: var(--font-display); font-size: 0.6875rem; font-weight: 700; color: var(--coin);
   background: color-mix(in srgb, var(--coin) 15%, transparent);
 }
-.cx-coins { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; }
-.cx-coin { border: 1px solid var(--color-border); background: var(--color-surface); padding: 20px 22px; min-width: 0; }
-.cx-coin__head { display: flex; align-items: center; gap: 12px; }
-.cx-coin__name { flex: 1; min-width: 0; }
-.cx-coin__name h3 { margin: 0; font-size: 1rem; font-weight: 600; color: var(--color-text); }
-.cx-coin__name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; color: var(--color-text-muted); }
-.cx-coin__price { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.cx-coin__price b { font-family: var(--font-display); font-size: 1.125rem; font-weight: 600; letter-spacing: -0.03em; color: var(--color-text); }
-.cx-coin__price .delta { font-size: 0.8125rem; }
-.cx-coin__chart { height: 110px; margin: 16px 0; }
-.cx-coin__chart svg { display: block; width: 100%; height: 100%; }
-.cx-coin__stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 28px; margin: 0; }
-.cx-coin__stats > div { display: flex; justify-content: space-between; gap: 10px; font-size: 0.8125rem; }
-.cx-coin__stats dt { color: var(--color-text-muted); }
-.cx-coin__stats dd { margin: 0; font-weight: 600; color: var(--color-text); text-align: right; }
-
-.cx-wallets { border: 1px solid var(--color-border); background: var(--color-surface); }
+.cx-wallets { max-height: 250px; overflow-y: auto; }
+@media (hover: hover) and (pointer: fine) { .cx-wallets { scrollbar-gutter: stable; margin-right: -16px; padding-right: 6px; } }
 .cx-wallet {
-  display: grid; grid-template-columns: 40px minmax(0, 1.2fr) minmax(0, 1fr) minmax(130px, auto) auto;
-  align-items: center; gap: 16px; padding: 14px 22px;
+  display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto;
+  align-items: center; gap: 8px; padding: 11px 0;
 }
+.cx-wallet:first-child { padding-top: 0; }
+.cx-wallet .cx-badge { width: 36px; height: 36px; }
 .cx-wallet + .cx-wallet { border-top: 1px solid var(--color-border); }
 .cx-wallet__name { font-size: 0.9375rem; font-weight: 600; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cx-wallet__sub { font-size: 0.75rem; color: var(--color-text-muted); }
+.cx-wallet__sub { font-size: 0.75rem; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cx-addr { padding: 0; background: none; border: 0; font-family: var(--font-display); font-size: 0.75rem; color: inherit; cursor: copy; }
 .cx-addr:hover { color: var(--color-text); text-decoration: underline; text-underline-offset: 2px; }
-.cx-wallet__share { display: flex; align-items: center; gap: 10px; font-size: 0.75rem; color: var(--color-text-muted); }
-.cx-wallet__share > span { flex: 1; max-width: 220px; height: 4px; background: var(--color-surface-2); }
-.cx-wallet__share i { display: block; height: 100%; background: var(--coin); }
 .cx-wallet__val { text-align: right; }
 .cx-wallet__val b { display: block; font-family: var(--font-display); font-size: 0.9375rem; font-weight: 600; letter-spacing: -0.03em; color: var(--color-text); }
 .cx-wallet__val > span { font-size: 0.75rem; color: var(--color-text-muted); }
 .cx-wallet__val em { font-style: normal; color: var(--color-expense); }
-.cx-wallet__actions { display: flex; gap: 2px; }
-.cx-wallet__actions button { display: grid; place-items: center; width: 32px; height: 32px; background: none; border: 0; color: var(--color-text-muted); cursor: pointer; }
+.cx-wallet__actions { display: flex; }
+.cx-wallet__actions button { display: grid; place-items: center; width: 28px; height: 32px; background: none; border: 0; color: var(--color-text-muted); cursor: pointer; }
 .cx-wallet__actions button:hover { color: var(--color-text); background: var(--color-surface-2); }
 .cx-wallet__actions [data-act="remove"]:hover { color: var(--color-expense); }
 .cx-empty { display: flex; flex-direction: column; gap: 4px; padding: 36px 24px; text-align: center; font-size: 0.8125rem; color: var(--color-text-muted); }
@@ -682,13 +665,6 @@ div.cf-cat:hover .cf-cat__name { text-decoration: none; }
   .cx-fact:nth-child(odd) { border-left: 0; }
   .cx-fact:nth-child(n + 3) { border-top: 1px solid var(--color-border); }
   .cx-note { padding: 10px 16px; }
-  .cx-coin { padding: 16px; }
-  .cx-coin__stats { gap: 8px 18px; }
-  .cx-coin__stats > div { flex-direction: column; gap: 1px; }
-  .cx-coin__stats dd { text-align: left; }
-  .cx-wallet { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 4px 12px; padding: 14px 16px; }
-  .cx-wallet__share { display: none; }
-  .cx-wallet__actions { grid-column: 2 / -1; justify-content: flex-end; }
 }
 
 .crypto-add__panel { padding: 0; overflow: hidden; }

@@ -1,6 +1,6 @@
 /* ============================================================
    crypto.js (page) — the crypto dashboard: portfolio value over time,
-   each coin's market + holding, and the wallets behind them.
+   and the wallets behind it. The live market is in crypto-market.js.
    Public addresses only; never handles keys/seeds. See
    scripts/data/crypto.js for the security model and storage.
    ============================================================ */
@@ -110,16 +110,6 @@ function deltaHTML(pct, suffix = '') {
   return `<span class="delta delta--${up ? 'up' : 'down'}">${up ? '▲ +' : '▼ −'}${Math.abs(pct).toFixed(Math.abs(pct) < 10 ? 2 : 1)}%${suffix}</span>`;
 }
 
-function sparkSVG(values, color) {
-  if (values.length < 2) return '';
-  const w = 300, h = 80, min = Math.min(...values), span = (Math.max(...values) - min) || 1;
-  const pts = values.map((v, i) =>
-    `${((i / (values.length - 1)) * w).toFixed(1)},${(h - 4 - ((v - min) / span) * (h - 8)).toFixed(1)}`).join(' ');
-  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
-    <polygon points="0,${h} ${pts} ${w},${h}" fill="${color}" opacity=".1"/>
-    <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
-}
-
 /* ---- render --------------------------------------------------------------- */
 
 function renderHero({ quiet = false } = {}) {
@@ -172,35 +162,7 @@ function rangeChange(chain) {
   return _range === '24h' ? (_snap?.prices?.[chain]?.change24h ?? null) : null;
 }
 
-function renderCoins() {
-  const h = holdings();
-  const total = _snap?.total || 0;
-  const held = Object.keys(CHAINS).filter(c => h[c] > 0);
-  $('cxCoinsSection').hidden = !held.length;
-  $('cxCoins').innerHTML = held.map(c => {
-    const chain = CHAINS[c], price = priceOf(c), amount = h[c], s = spark(c);
-    const all   = isNum(price) ? [...s, price] : s;
-    const value = isNum(price) ? amount * price : null;
-    const stat  = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
-    return `
-      <article class="cx-coin" style="--coin:${coinColor(c)}">
-        <header class="cx-coin__head">
-          <span class="cx-badge">${chain.symbol}</span>
-          <div class="cx-coin__name"><h3>${chain.label}</h3><span>${trimAmount(amount, chain.decimals)} ${chain.symbol}</span></div>
-          <div class="cx-coin__price"><b>${isNum(price) ? formatCurrency(price) : '—'}</b>${deltaHTML(rangeChange(c))}</div>
-        </header>
-        <div class="cx-coin__chart">${sparkSVG(s, coinColor(c))}</div>
-        <dl class="cx-coin__stats">
-          ${stat('High', all.length ? formatCurrency(Math.max(_charts[c]?.high || 0, ...all)) : '—')}
-          ${stat('Low',  all.length ? formatCurrency(Math.min(_charts[c]?.low || Infinity, ...all)) : '—')}
-          ${stat('Your value', fmtUnit(inUnit(value)))}
-          ${stat('Share', total && isNum(value) ? `${((value / total) * 100).toFixed(1)}%` : '—')}
-        </dl>
-      </article>`;
-  }).join('');
-}
-
-const shortAddr = a => a.length > 16 ? `${a.slice(0, 6)}…${a.slice(-5)}` : a;
+const shortAddr = a => a.length > 16 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a;
 
 function renderWallets() {
   const list = $('cryptoList');
@@ -222,8 +184,7 @@ function renderWallets() {
     return `
       <div class="cx-wallet" style="--coin:${coinColor(w.chain)}" data-id="${escapeHTML(w.id)}">
         <span class="cx-badge">${chain.symbol}</span>
-        <div class="cx-wallet__id"><div class="cx-wallet__name">${escapeHTML(w.label)}</div><div class="cx-wallet__sub">${where}</div></div>
-        <div class="cx-wallet__share"><span><i style="width:${share}%"></i></span>${share ? `${share.toFixed(share < 10 ? 1 : 0)}%` : ''}</div>
+        <div class="cx-wallet__id"><div class="cx-wallet__name">${escapeHTML(w.label)}</div><div class="cx-wallet__sub">${where}${items.length > 1 && share ? ` · ${share.toFixed(share < 10 ? 1 : 0)}%` : ''}</div></div>
         <div class="cx-wallet__val">
           <b>${it.error ? '—' : fmtUnit(inUnit(it.fiat))}</b>
           <span>${it.error ? '<em>Lookup failed</em>'
@@ -258,7 +219,6 @@ function render(opts) {
     $('cryptoTotal').textContent = 'No wallets yet';
     $('cryptoHeroChange').innerHTML = '<span class="cx-hero__diff">Add one to follow your own coins. Everything below works without it.</span>';
   }
-  renderCoins();
   /* don't wipe a rename in progress */
   if (!document.querySelector('.crypto-rename-input')) renderWallets();
 }
@@ -298,7 +258,7 @@ async function loadWallets() {
     status.textContent = "Couldn't update";
     if (_snap) return;                       /* keep the last known values up */
     $('cryptoTotal').textContent = '—';
-    $('cxFacts').innerHTML = ''; $('cxCoins').innerHTML = '';
+    $('cxFacts').innerHTML = '';
     $('cxChartEmpty').hidden = false; $('cxChartEmpty').textContent = '';
     showErrorState('cryptoList', "Couldn't load your wallets. " + (e.message || ''), () => location.reload());
   }

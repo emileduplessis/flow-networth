@@ -175,24 +175,6 @@ const Market = {
     }
     return out;
   },
-
-  /* Buying `amount` of a coin, once or every so often, at each day's close.
-     amount and price share one currency. → { invested, coins, value, buys, since } */
-  backtest(daily, amount, everyDays, price) {
-    if (!daily.length || !(amount > 0) || !(price > 0)) return null;
-    let coins = 0, buys = 0;
-    const first = daily[0].t;
-    let next = first;
-    for (const day of daily) {
-      if (day.t < next) continue;
-      coins += amount / day.c;
-      buys++;
-      if (!everyDays) break;
-      next += everyDays * 86400;
-      while (next <= day.t) next += everyDays * 86400;
-    }
-    return { invested: buys * amount, coins, value: coins * price, buys, since: first };
-  },
 };
 
 /* Export for the Node tests; harmless in the browser. */

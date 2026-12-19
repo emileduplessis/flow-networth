@@ -1,6 +1,6 @@
 /* ============================================================
-   Unit tests for Market (scripts/data/market.js): candle maths, the
-   "what if" calculator, and the market types of the /api/crypto proxy.
+   Unit tests for Market (scripts/data/market.js): candle maths
+   and the market types of the /api/crypto proxy.
 
    Run:  node --test tests/      (or: npm test)
    ============================================================ */
@@ -9,8 +9,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Market } = require('../scripts/data/market.js');
 const handler = require('../api/crypto.js');
-
-const DAY = 86400;
 
 test('applyPrice updates the newest candle, and starts a new one when due', () => {
   const c = [{ t: 0, o: 1, h: 1, l: 1, c: 1 }, { t: 60, o: 10, h: 12, l: 9, c: 11 }];
@@ -28,21 +26,6 @@ test('group merges candles from the newest end', () => {
     { t: 2, o: 2, h: 13, l: 1, c: 3.5 },
     { t: 4, o: 4, h: 15, l: 3, c: 5.5 },
   ]);
-});
-
-test('backtest: one purchase and repeated purchases', () => {
-  const days = Array.from({ length: 15 }, (_, i) => ({ t: i * DAY, c: i < 7 ? 10 : 20 }));
-  assert.deepEqual(Market.backtest(days, 100, 0, 20), { invested: 100, coins: 10, value: 200, buys: 1, since: 0 });
-  const weekly = Market.backtest(days, 100, 7, 20);      /* days 0, 7 and 14 */
-  assert.equal(weekly.buys, 3);
-  assert.equal(weekly.value, 400);
-  assert.equal(Market.backtest(days, 0, 7, 20), null);
-  assert.equal(Market.backtest([], 100, 7, 20), null);
-});
-
-test('backtest buys on the next available day when one is missing', () => {
-  const days = [0, 1, 9, 14].map(d => ({ t: d * DAY, c: 10 }));
-  assert.equal(Market.backtest(days, 10, 7, 10).buys, 3);   /* 0, 9 (for 7), 14 */
 });
 
 test('candle pages are contiguous and do not overlap', () => {

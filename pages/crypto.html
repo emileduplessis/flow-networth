@@ -178,35 +178,16 @@
             <div class="mk-out mk-muted" id="cvRate"></div>
           </div>
           <div class="card">
-            <div class="card-header"><h3 class="card-title">What if I had bought?</h3></div>
-            <div class="mk-form">
-              <label class="mk-field"><span>Coin</span><select class="form-control" id="wiCoin" data-coins></select></label>
-              <label class="mk-field"><span>Amount</span><input class="form-control" id="wiAmount" type="number" min="1" step="any" value="100" inputmode="decimal" /></label>
-              <label class="mk-field"><span>How often</span><select class="form-control" id="wiEvery"><option value="0">Once</option><option value="7">Weekly</option><option value="30" selected>Monthly</option></select></label>
-              <label class="mk-field"><span>Starting</span><select class="form-control" id="wiSince"><option value="182">6 months ago</option><option value="365" selected>1 year ago</option><option value="730">2 years ago</option><option value="1094">3 years ago</option></select></label>
-            </div>
-            <div class="mk-out" id="wiResult" aria-live="polite"><span class="mk-muted">Loading price history…</span></div>
-          </div>
-          <div class="card">
             <div class="card-header"><h3 class="card-title">Market mood</h3></div>
             <div class="mk-out mk-out--first" id="moodBody"><span class="mk-muted">Loading…</span></div>
             <p class="mk-muted mk-foot">The Fear &amp; Greed Index from alternative.me. Low means investors are nervous, high means they are eager to buy.</p>
           </div>
-        </section>
-
-        <section id="cxCoinsSection" aria-labelledby="cxCoinsTitle">
-          <h2 class="card-title cx-title" id="cxCoinsTitle">Your coins</h2>
-          <div class="cx-coins" id="cxCoins">
-          <div class="cx-coin" aria-hidden="true"><div class="skeleton skeleton-text" style="width:45%"></div><div class="cx-coin__chart"></div><div class="skeleton skeleton-text" style="width:80%"></div></div>
-          <div class="cx-coin" aria-hidden="true"><div class="skeleton skeleton-text" style="width:45%"></div><div class="cx-coin__chart"></div><div class="skeleton skeleton-text" style="width:80%"></div></div>
+          <div class="card">
+            <div class="card-header"><h3 class="card-title">Wallets <span id="cryptoWalletCount"></span></h3></div>
+            <div class="cx-wallets" id="cryptoList">
+          <div class="cx-wallet" aria-hidden="true"><span class="skeleton skeleton-avatar"></span><div class="cx-wallet__id"><div class="skeleton skeleton-text" style="width:50%"></div><div class="skeleton skeleton-text" style="width:30%;margin-bottom:0"></div></div></div>
+          <div class="cx-wallet" aria-hidden="true"><span class="skeleton skeleton-avatar"></span><div class="cx-wallet__id"><div class="skeleton skeleton-text" style="width:50%"></div><div class="skeleton skeleton-text" style="width:30%;margin-bottom:0"></div></div></div>
           </div>
-        </section>
-
-        <section aria-labelledby="cxWalletsTitle">
-          <h2 class="card-title cx-title" id="cxWalletsTitle">Wallets <span id="cryptoWalletCount"></span></h2>
-          <div class="cx-wallets" id="cryptoList">
-          <div class="cx-wallet" aria-hidden="true"><span class="skeleton skeleton-avatar"></span><div class="cx-wallet__id"><div class="skeleton skeleton-text" style="width:50%"></div><div class="skeleton skeleton-text" style="width:30%;margin-bottom:0"></div></div></div>
-          <div class="cx-wallet" aria-hidden="true"><span class="skeleton skeleton-avatar"></span><div class="cx-wallet__id"><div class="skeleton skeleton-text" style="width:50%"></div><div class="skeleton skeleton-text" style="width:30%;margin-bottom:0"></div></div></div>
           </div>
         </section>
 

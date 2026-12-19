@@ -1,6 +1,6 @@
 /* ============================================================
    crypto-market.js — the live market half of the Crypto page: coin list and
-   price chart, converter, "what if" calculator and market mood.
+   price chart, converter and market mood.
    Works with no wallet at all. Data comes from scripts/data/market.js.
    ============================================================ */
 (() => {
@@ -17,7 +17,6 @@
   let candles = [];          /* for coin + range, USD */
   let chartSeq = 0;
   let edited = 'coin';       /* converter field the user typed in last */
-  const daily = {};          /* coin → promise of 3 years of daily candles */
 
   /* ---- formatting (USD in, display currency out) ---- */
   const home = (localStorage.getItem('pf_currency') || 'CAD').toUpperCase();   /* what the app shows money in */
@@ -178,7 +177,6 @@
     paintHead();
     paintChart();
     paintConverter();
-    paintWhatIf();
   }
 
   /* ---- converter ---- */
@@ -190,34 +188,6 @@
     if (!p || !(n >= 0)) { to.value = ''; return; }
     const rate = toFiat(p);
     to.value = edited === 'coin' ? (n * rate).toFixed(2) : String(Number((n / rate).toFixed(8)));
-  }
-
-  /* ---- what if ---- */
-  let whatSeq = 0;
-  async function paintWhatIf() {
-    const seq = ++whatSeq, out = el('wiResult');
-    const id = el('wiCoin').value, amount = parseFloat(el('wiAmount').value);
-    const every = Number(el('wiEvery').value), days = Number(el('wiSince').value);
-    if (!(amount > 0)) { out.innerHTML = '<span class="mk-muted">Enter an amount to see the result.</span>'; return; }
-    let history;
-    try {
-      daily[id] = daily[id] || Market.candles(id, 86400, 1095);
-      history = await daily[id];
-    } catch (_) { delete daily[id]; }
-    if (seq !== whatSeq) return;
-    if (!history?.length) { out.innerHTML = '<span class="mk-muted">Price history is unavailable right now.</span>'; return; }
-    const from = Date.now() / 1000 - days * 86400;
-    const span = history.filter(d => d.t >= from);
-    const rate = Market.fx.rate;
-    const now = Market.quotes[id]?.price ?? history[history.length - 1].c;
-    const r = Market.backtest(span.map(d => ({ t: d.t, c: d.c * rate })), amount, every, now * rate);
-    if (!r) { out.innerHTML = '<span class="mk-muted">Not enough history for this coin.</span>'; return; }
-    const gain = r.value - r.invested;
-    const since = new Date(r.since * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-    out.innerHTML = `
-      <div class="mk-result font-display">${money(r.value, 2)}</div>
-      <div>${delta((gain / r.invested) * 100)} <span class="mk-muted">${gain >= 0 ? '+' : '−'}${money(Math.abs(gain), 2)}</span></div>
-      <div class="mk-muted">${money(r.invested, 2)} put in since ${since}${r.buys > 1 ? `, over ${r.buys} buys` : ''}</div>`;
   }
 
   /* ---- mood ---- */
@@ -263,9 +233,6 @@
     el('cvFiat').addEventListener('input', () => { edited = 'fiat'; paintConverter(); });
     el('cvCoin').addEventListener('change', paintConverter);
 
-    let typing;
-    el('wiAmount').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(paintWhatIf, 250); });
-    ['wiCoin', 'wiEvery', 'wiSince'].forEach(id => el(id).addEventListener('change', paintWhatIf));
 
     let width = window.innerWidth, resizing;
     window.addEventListener('resize', () => {
@@ -296,6 +263,5 @@
     paintCurrency();
     if (!document.hidden) Market.connect(onQuote, onStatus);
     loadChart().then(paintConverter);
-    paintWhatIf();
   });
 })();

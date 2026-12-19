@@ -277,7 +277,7 @@ const CryptoBalances = {
         const prices = (j.prices || []).map(p => p[1]).filter(Number.isFinite);
         const changePct = prices.length > 1 ? ((prices[prices.length - 1] - prices[0]) / prices[0]) * 100 : null;
         if (!prices.length) throw new Error('empty chart');
-        out[c.id] = { spark: downsample(prices), changePct, high: Math.max(...prices), low: Math.min(...prices) };
+        out[c.id] = { spark: downsample(prices), changePct };
       } catch {
         /* keep the last good history for this coin rather than blanking it */
         out[c.id] = hit?.data?.[c.id]?.spark?.length ? hit.data[c.id] : { spark: [], changePct: null };
