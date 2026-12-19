@@ -89,18 +89,21 @@ function syncControlsFromFilters() {
 
 /* Client-side text search across note, category, account, tags and amount —
    the server query only matches the note, so richer matching happens here. */
+/* case- and accent-insensitive: "cafe" finds "Café Olimpico" */
+const foldText = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 function matchesSearch(t, term) {
-  const q = (term || '').trim().toLowerCase();
+  const q = foldText(term).trim();
   if (!q) return true;
   const cat   = _catMap[t.categoryId];
   const acc   = _accMap[t.accountId];
   const toAcc = _accMap[t.toAccountId];
   const hay = [
-    t.note, cat?.name, acc?.name, toAcc?.name,
+    t.note, cat?.name, acc?.name, toAcc?.name, ...(t.tags || []),
     t.amount != null ? String(t.amount) : '',
     t.amount != null ? Number(t.amount).toFixed(2) : '',
-  ].filter(Boolean).join(' ').toLowerCase();
-  return hay.includes(q);
+  ].filter(Boolean).join(' ');
+  return foldText(hay).includes(q);
 }
 
 async function populateFilters() {
@@ -110,12 +113,12 @@ async function populateFilters() {
   const catSel = document.getElementById('filterCategory');
   const accSel = document.getElementById('filterAccount');
   if (catSel) catSel.innerHTML = `<option value="">All categories</option>` +
-    cats.map(c => `<option value="${c.id}">${c.icon} ${escapeHTML(c.name)}</option>`).join('');
+    cats.map(c => `<option value="${c.id}">${escapeHTML(c.name)}</option>`).join('');
   if (accSel) accSel.innerHTML = `<option value="">All accounts</option>` +
     accounts.map(a => `<option value="${a.id}">${escapeHTML(a.name)}</option>`).join('');
   const bulkCat = document.getElementById('bulkCategory');
   if (bulkCat) bulkCat.innerHTML = `<option value="">Recategorize…</option>` +
-    cats.map(c => `<option value="${c.id}">${c.icon || ''} ${escapeHTML(c.name)}</option>`).join('');
+    cats.map(c => `<option value="${c.id}">${escapeHTML(c.name)}</option>`).join('');
   /* the two filter selects ship data-loading so they shimmer instead of
      sitting there empty while the categories/accounts are in flight */
   clearFieldLoading(catSel);
@@ -147,10 +150,10 @@ async function renderStats() {
   const net    = totals.income - totals.expense;
   setText('statIncome',  formatCurrency(totals.income));
   setText('statExpense', formatCurrency(totals.expense));
-  setText('statNet',     (net >= 0 ? '+' : '−') + formatCurrency(Math.abs(net)));
+  setText('statNet',     formatSigned(net));
   setText('statCount',   String(txs.length));
   const netEl = document.getElementById('statNet');
-  if (netEl) netEl.style.color = net >= 0 ? 'var(--color-income)' : 'var(--color-expense)';
+  if (netEl) netEl.style.color = signColor(net);
 
   const anyFilter = currentFilters.search || currentFilters.categoryId || currentFilters.accountId ||
                     currentFilters.type || currentFilters.from || currentFilters.to;
@@ -190,8 +193,13 @@ async function renderTransactions() {
         <div style="font-weight:600;color:var(--color-text);margin-bottom:6px;">${filtered ? 'No matches' : 'No transactions yet'}</div>
         <div style="font-size:.8125rem;">${filtered
           ? 'Try clearing or widening your filters.'
-          : '<a href="/add-transaction" style="color:var(--color-text)">Add your first transaction →</a>'}</div>
+          : Object.keys(_accMap).length
+          ? '<a href="/add-transaction" style="color:var(--color-text)">Add your first transaction →</a>'
+          /* no account yet: that's the step that comes first */
+          : 'Start with an account. <button type="button" data-new-account style="background:none;border:0;padding:0;font:inherit;cursor:pointer;color:var(--color-text);text-decoration:underline;">Add an account →</button>'}</div>
       </div>`;
+    el.querySelector('[data-new-account]')?.addEventListener('click', () =>
+      (typeof openAccountModal === 'function' ? openAccountModal(null) : (location.href = '/transactions?new=account')));
     renderLoadMore(0);
     return;
   }
@@ -231,6 +239,10 @@ function txItemFullHTML(t, cat, acc, showDate = false) {
     meta = `${escapeHTML(cat?.name) || 'Uncategorized'} · ${escapeHTML(acc?.name) || 'No account'}`;
   }
   if (showDate) meta = `${formatDateShort(t.date)} · ${meta}`;
+  /* the user's own tags (the app's bookkeeping tags stay out of sight) —
+     they were saved but never shown anywhere */
+  const userTags = (t.tags || []).filter(tag => !['subscription', 'shift', 'bonus'].includes(tag));
+  if (userTags.length) meta += ` · ${userTags.map(tag => `#${escapeHTML(tag)}`).join(' ')}`;
   const checkbox = selectMode
     ? `<input type="checkbox" class="tx-select" data-id="${t.id}" ${selectedIds.has(t.id) ? 'checked' : ''} style="margin-right:6px;flex-shrink:0;width:16px;height:16px;">`
     : '';

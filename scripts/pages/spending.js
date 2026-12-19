@@ -60,9 +60,9 @@ function renderStats() {
   const net = income - expense;
   setText('spendIncome', formatCurrency(income));
   setText('spendTotal',  formatCurrency(expense));
-  setText('spendNet',    (net > 0 ? '+' : '') + formatCurrency(net));
+  setText('spendNet',    formatSigned(net));
   const netEl = document.getElementById('spendNet');
-  if (netEl) netEl.style.color = net >= 0 ? 'var(--color-income)' : 'var(--color-expense)';
+  if (netEl) netEl.style.color = signColor(net);
 
   const today = PeriodEngine._ymd(new Date());
   const end   = to < today ? to : today;

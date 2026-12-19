@@ -82,13 +82,19 @@ function accountToCamel(r) {
   };
 }
 
+/* An income/expense saved without a category is filed under "Other" — one
+   rule for every page (the dashboard, Cash Flow, Budget and the filters
+   used to show it as "—", "Other" and nothing, respectively). Transfers
+   have no category. */
+const FALLBACK_CATEGORY = 'cat-other';
+
 function txToCamel(r) {
   return {
     id:          r.id,
     date:        r.date,
     amount:      Number(r.amount),
     type:        r.type,
-    categoryId:  r.category_id,
+    categoryId:  r.category_id || (r.type === 'transfer' ? null : FALLBACK_CATEGORY),
     accountId:   r.account_id,
     toAccountId: r.to_account_id,
     note:        r.note,
@@ -107,7 +113,15 @@ const TransactionStore = {
      data instead of a blank page (Account/Transaction stores used to throw) */
   _cacheKey: 'pf_tx_cache',
   _readCache() { try { return JSON.parse(localStorage.getItem(this._cacheKey) || 'null'); } catch { return null; } },
-  _writeCache(list) { try { localStorage.setItem(this._cacheKey, JSON.stringify(list)); } catch (_) {} },
+  /* guests already read from localStorage (GuestDB) — a second full copy
+     would only halve how much history fits on the device */
+  _writeCache(list) {
+    if (typeof GuestDB !== 'undefined' && localStorage.getItem(GuestDB.PREFIX + 'transactions') !== null) {
+      try { localStorage.removeItem(this._cacheKey); } catch (_) {}
+      return;
+    }
+    try { localStorage.setItem(this._cacheKey, JSON.stringify(list)); } catch (_) {}
+  },
 
   /* PostgREST/Supabase caps a response at 1000 rows; without paging, heavy
      accounts silently lost transactions (wrong balances/charts). Page through
@@ -222,7 +236,8 @@ const TransactionStore = {
       let q = sb.from('transactions').select('*');
       if (from)       q = q.gte('date', from);
       if (to)         q = q.lte('date', to);
-      if (categoryId) q = q.eq('category_id', categoryId);
+      /* "Other" also holds uncategorized rows (null in the DB) — filter it client-side */
+      if (categoryId && categoryId !== FALLBACK_CATEGORY) q = q.eq('category_id', categoryId);
       if (accountId)  q = q.or(`account_id.eq.${accountId},to_account_id.eq.${accountId}`);
       if (type)       q = q.eq('type', type);
       if (search)     q = q.ilike('note', `%${search}%`);
@@ -237,7 +252,8 @@ const TransactionStore = {
       if (rows.length < PAGE) break;
       offset += PAGE;
     }
-    return all.map(txToCamel);
+    const txs = all.map(txToCamel);
+    return categoryId === FALLBACK_CATEGORY ? txs.filter(t => t.categoryId === FALLBACK_CATEGORY) : txs;
   },
 
   async thisMonth() {
@@ -727,11 +743,30 @@ const BudgetStore = {
     return SettingsStore.getBudgets();
   },
 
-  getMonth(monthKey) { return this._all()[monthKey] || {}; },
+  /* Budgets carry forward: a month with no saved entry uses the most recent
+     earlier month that has one, so a new month (or one you forgot to copy)
+     isn't suddenly "no budgets". An explicit entry — even an empty one, left
+     after removing every limit — is that month's own. */
+  getMonth(monthKey) { return resolveBudgetMonth(this._all(), monthKey); },
+
+  /* true when getMonth() is borrowing from an earlier month */
+  isInherited(monthKey) {
+    const all = this._all();
+    return !Object.prototype.hasOwnProperty.call(all, monthKey) && Object.keys(resolveBudgetMonth(all, monthKey)).length > 0;
+  },
+
+  /* the month a carried-forward budget comes from (YYYY-MM), or null */
+  sourceMonth(monthKey) {
+    const all = this._all();
+    if (Object.prototype.hasOwnProperty.call(all, monthKey)) return monthKey;
+    return Object.keys(all).filter(k => k < monthKey).sort().pop() || null;
+  },
 
   async set(monthKey, categoryId, limit) {
     const all = this._all();
-    if (!all[monthKey]) all[monthKey] = {};
+    /* editing a carried-forward month materializes it first, so changing one
+       limit doesn't drop the others it was inheriting */
+    if (!all[monthKey]) all[monthKey] = { ...resolveBudgetMonth(all, monthKey) };
     if (!limit || limit <= 0) delete all[monthKey][categoryId];
     else all[monthKey][categoryId] = Number(limit);
     await SettingsStore.setBudgets(all);
@@ -747,6 +782,15 @@ const BudgetStore = {
     return all[monthKey];
   },
 };
+
+/* Pure: the budget map in effect for `monthKey` (YYYY-MM) — its own entry,
+   else the latest earlier month's, else {}. */
+function resolveBudgetMonth(all, monthKey) {
+  if (!all || typeof all !== 'object') return {};
+  if (Object.prototype.hasOwnProperty.call(all, monthKey)) return all[monthKey] || {};
+  const prev = Object.keys(all).filter(k => /^\d{4}-\d{2}$/.test(k) && k < monthKey).sort().pop();
+  return prev ? (all[prev] || {}) : {};
+}
 
 /* ============================================================
    SHARED ID / DATE HELPERS (used by SubscriptionStore)
@@ -1487,16 +1531,38 @@ function formatCurrency(amount) {
 const _dateLong  = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const _dateShort = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 
+/* formatCurrency() is unsigned by design (lists add their own +/−). These are
+   for figures that can legitimately go negative — balances, nets, changes —
+   where dropping the sign would misstate the number. Amounts that round to
+   zero get no minus. */
+function formatBalance(amount) {
+  return (amount <= -0.005 ? '−' : '') + formatCurrency(amount);
+}
+function formatSigned(amount) {
+  if (Math.abs(amount) < 0.005) return formatCurrency(0);   /* nothing happened — no "+$0.00" */
+  return (amount < 0 ? '−' : '+') + formatCurrency(amount);
+}
+/* Text colour for a signed figure: income green, expense red, and plain text
+   for zero (green "$0.00" reads as money in). */
+function signColor(amount) {
+  if (amount >= 0.005)  return 'var(--color-income)';
+  if (amount <= -0.005) return 'var(--color-expense)';
+  return '';
+}
+
 function formatDate(isoDate) {
   if (!isoDate) return '';
   const d = new Date(isoDate + 'T00:00:00');
   return isNaN(d) ? 'Invalid Date' : _dateLong.format(d);
 }
 
+/* "Jun 9" this year, "Jun 9, 2024" otherwise — with years of history a
+   bare "Apr 3" is ambiguous */
 function formatDateShort(isoDate) {
   if (!isoDate) return '';
   const d = new Date(isoDate + 'T00:00:00');
-  return isNaN(d) ? 'Invalid Date' : _dateShort.format(d);
+  if (isNaN(d)) return 'Invalid Date';
+  return (d.getFullYear() === new Date().getFullYear() ? _dateShort : _dateLong).format(d);
 }
 
 function showToast(message, type = '') {
@@ -1519,7 +1585,8 @@ function showToast(message, type = '') {
     toast.addEventListener('animationend', () => toast.remove(), { once: true });
   };
   toast.addEventListener('click', dismiss);
-  setTimeout(dismiss, 3200);
+  /* longer messages (errors, warnings) need time to be read */
+  setTimeout(dismiss, type === 'error' || type === 'warning' ? 7000 : 3200);
 }
 
 /* ============================================================
@@ -2025,5 +2092,8 @@ const CSVService = {
    are exposed (the CSV tokenizer + formatters); the store methods need a live
    Supabase client and aren't unit-testable here. */
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { TransactionStore, AccountStore, ShiftStore, SettingsStore, CSVService, isoLocal, formatCurrency, formatDate, formatDateShort };
+  module.exports = {
+    TransactionStore, AccountStore, ShiftStore, SettingsStore, CSVService, isoLocal, formatCurrency,
+    formatBalance, formatSigned, signColor, formatDate, formatDateShort, resolveBudgetMonth,
+  };
 }

@@ -55,7 +55,7 @@
 .budget-list-card { padding: 0; overflow: hidden; }
 .budget-list-header {
   display: grid;
-  grid-template-columns: 180px 1fr 220px;
+  grid-template-columns: minmax(180px, 260px) 1fr 220px;
   gap: 12px;
   padding: 10px 20px;
   border-bottom: 1px solid var(--color-border);
@@ -66,7 +66,7 @@
 /* Category rows */
 .budget-row {
   display: grid;
-  grid-template-columns: 180px 1fr 220px;
+  grid-template-columns: minmax(180px, 260px) 1fr 220px;
   gap: 12px;
   align-items: center;
   padding: 14px 20px;
@@ -113,14 +113,6 @@
   border: 1px solid var(--mono-outline);
 }
 .budget-set-btn:hover { border-color: var(--mono-outline-strong); background: var(--color-surface-2); }
-/* Phase 2: per-row suggested-budget chip (apply with one click) */
-.budget-suggest-chip {
-  margin-left: 8px; font-size: 0.6875rem; font-weight: 500;
-  color: var(--color-text-muted); background: transparent;
-  border: 1px solid var(--color-border); padding: 1px 7px; cursor: pointer;
-  white-space: nowrap; transition: color var(--transition), border-color var(--transition), background var(--transition);
-}
-.budget-suggest-chip:hover { color: var(--color-text); border-color: var(--color-text-muted); background: var(--color-surface-2); }
 
 .budget-inline-input {
   width: 90px; padding: 2px 6px;
@@ -884,23 +876,30 @@
 
 @media (max-width: 768px) {
   .tx-statbar { grid-template-columns: 1fr 1fr; }
-  .tx-stat__value { font-size: 1.0625rem; }
-  .tx-actions            { opacity: 1; }
+  /* label above the figure: side by side, a long-time user's totals
+     ("$151,984.62") were cut to "$151,984.…" */
+  .tx-stat { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .tx-stat__value { font-size: 1.0625rem; max-width: 100%; }
+  /* tapping a row opens it (with Delete inside), so the per-row edit/delete
+     icons only squeezed the note to "Marché Jean-…" on phones */
+  .tx-list-full .tx-actions { display: none; }
   .account-card__actions { opacity: 1; }
   .acc-row__actions      { opacity: 1; }
 
   /* Filter rows: horizontal scroll strip on mobile */
+  /* two-up grid instead of a hidden-scrollbar strip — the strip cut the
+     third filter off mid-word ("All t…") with nothing hinting it scrolled */
   .tx-toolbar__row--filters {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding-bottom: 4px;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
-  .tx-toolbar__row--filters::-webkit-scrollbar { display: none; }
   .tx-toolbar__row--filters .select--sm,
-  .tx-toolbar__row--filters input[type="date"],
-  .tx-toolbar__row--filters .btn { flex-shrink: 0; }
+  .tx-toolbar__row--filters .btn { width: 100%; min-width: 0; justify-content: center; }
+  .tx-toolbar__row--filters .tx-custom-dates { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+  .tx-toolbar__row--filters .tx-custom-dates[hidden] { display: none; }
+  .tx-toolbar__row--filters .tx-custom-dates input[type="date"] { flex: 1; min-width: 0; }
+  .tx-toolbar__row--filters #clearFilters { grid-column: 1 / -1; }
   .tx-toolbar__spacer { display: none; }
   .search-input { min-width: 160px; }
 
@@ -917,14 +916,24 @@
 
 /* Budget onboarding hint (replaces full onboarding screen) */
 .budget-onboarding-hint {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: flex-start; gap: 8px;
   padding: 11px 20px;
   font-size: .8125rem; color: var(--color-text-muted);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface-2);
 }
-.budget-onboarding-hint svg { color: var(--color-accent); flex-shrink: 0; }
+.budget-onboarding-hint svg { color: var(--color-accent); flex-shrink: 0; margin-top: 3px; }
 .budget-onboarding-hint strong { color: var(--color-text); }
+.budget-onboarding-hint span { line-height: 1.5; }
+.budget-summary-card__sub { margin-top: 4px; font-size: .75rem; color: var(--color-text-muted); }
+.budget-summary-card__sub:empty { display: none; }
+.budget-carry-note { padding: 10px 16px; font-size: .8125rem; color: var(--color-text-muted);
+  border: 1px solid var(--color-border); background: var(--color-surface); }
+.budget-dormant > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; padding-bottom: 8px; }
+.budget-dormant > summary::-webkit-details-marker { display: none; }
+.budget-dormant > summary::before { content: '▸'; font-size: .75rem; }
+.budget-dormant[open] > summary::before { content: '▾'; }
+.budget-dormant > summary:hover { color: var(--color-text); }
 
 /* ============================================================
    SUBSCRIPTIONS PAGE
@@ -1635,7 +1644,9 @@
   .accounts-drawer .acc-card.is-active { background: var(--color-surface-2); box-shadow: inset 2px 0 0 var(--color-text); }
   .accounts-drawer .acc-card__head { display: contents; }
   .accounts-drawer .acc-card__avatar { grid-column: 1; grid-row: 1 / span 2; width: 28px; height: 28px; font-size: .8125rem; }
-  .accounts-drawer .acc-card__name { grid-column: 2; grid-row: 1; }
+  /* up to two lines: one line cut "ING Compte à vue — joint…" to "ING Compt…" */
+  .accounts-drawer .acc-card__name { grid-column: 2; grid-row: 1; white-space: normal; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
   .accounts-drawer .acc-card__type { grid-column: 2; grid-row: 2; margin-top: 0; }
   .accounts-drawer .acc-card__balance { grid-column: 3; grid-row: 1; margin-top: 0; font-size: .875rem; text-align: right; }
   .accounts-drawer .acc-card__actions { grid-column: 3; grid-row: 2; justify-content: flex-end; }

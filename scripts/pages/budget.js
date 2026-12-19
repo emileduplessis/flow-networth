@@ -85,11 +85,30 @@ async function renderBudgetPage() {
   const totalBudget = expCats.reduce((s, c) => s + (budgets[c.id] || 0), 0);
   const totalSpent  = Object.values(spending).reduce((s, v) => s + v, 0);
   const noBudgets   = totalBudget === 0;
-  const remaining   = totalBudget - totalSpent;
+  /* Remaining / over is measured against what the budgets cover. Spending in
+     categories with no limit (rent, say) used to count too, which declared
+     the month "over budget" with every budgeted category under its limit. */
+  const budgetedSpent = expCats.reduce((s, c) => s + (budgets[c.id] > 0 ? (spending[c.id] || 0) : 0), 0);
+  const remaining   = totalBudget - budgetedSpent;
   const overBudget  = !noBudgets && remaining < 0;
 
   setText('summaryBudget',  formatCurrency(totalBudget));
-  setText('summarySpent',   formatCurrency(totalSpent));
+  setText('summarySpent',   formatCurrency(noBudgets ? totalSpent : budgetedSpent));
+  const spentSub = document.getElementById('summarySpentSub');
+  if (spentSub) {
+    const extra = totalSpent - budgetedSpent;
+    spentSub.textContent = !noBudgets && extra > 0.005
+      ? `in budgeted categories · ${formatCurrency(totalSpent)} in all`
+      : '';
+  }
+
+  /* carried forward from an earlier month? say so (and from when) */
+  const carry = document.getElementById('budgetCarryNote');
+  if (carry) {
+    const src = BudgetStore.isInherited(currentMonth) ? BudgetStore.sourceMonth(currentMonth) : null;
+    carry.hidden = !src;
+    if (src) carry.textContent = `Carried over from ${monthLabel(src)}. Change any limit to adjust ${monthLabel(currentMonth).split(' ')[0]} only.`;
+  }
   const remEl = document.getElementById('summaryRemaining');
   if (remEl) {
     /* with no budgets set, this isn't "over budget" — it's just unbudgeted */
@@ -118,28 +137,44 @@ async function renderBudgetPage() {
 
   let html = '';
 
-  if (!hasBudgets && !hasSpending) {
+  if (!hasBudgets) {
     html += `
       <div class="budget-onboarding-hint">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-        Use <strong>+ Set limit</strong> on any category to give it a monthly budget.
+        <span>No budgets yet. Pick the categories you want to watch and use <strong>+ Set limit</strong> to give each a monthly cap —
+        ${hasSpending ? 'the ones you already spend on are listed first.' : 'start with the big ones, like rent and groceries.'}
+        After a few months of history, Flow suggests limits for you.</span>
       </div>`;
   }
 
   if (budgeted.length) {
-    html += budgeted.map(c => categoryRowHTML(c, spending[c.id] || 0, budgets[c.id], recs[c.id])).join('');
+    html += budgeted.map(c => categoryRowHTML(c, spending[c.id] || 0, budgets[c.id])).join('');
   }
 
   if (unbudgeted.length) {
     html += `<div class="budget-section-label">Unbudgeted spending</div>`;
-    html += unbudgeted.map(c => categoryRowHTML(c, spending[c.id], 0, recs[c.id])).join('');
+    html += unbudgeted.map(c => categoryRowHTML(c, spending[c.id], 0)).join('');
   }
 
   if (dormant.length) {
+    const rowsOf = list => list.map(c => categoryRowHTML(c, 0, 0)).join('');
+    const fold = (list, label) => `<details class="budget-dormant">
+        <summary class="budget-section-label">${label} · ${list.length} categor${list.length === 1 ? 'y' : 'ies'}</summary>
+        ${rowsOf(list)}
+      </details>`;
     if (budgeted.length || unbudgeted.length) {
-      html += `<div class="budget-section-label">No activity</div>`;
+      /* folded away once something is active, so 15+ identical "no budget"
+         rows don't bury the categories that matter */
+      html += fold(dormant, 'No activity');
+    } else {
+      /* brand-new: offer the usual big ones, keep the rest one tap away
+         (18 identical rows ran ~1,000px on a phone) */
+      const STARTERS = ['cat-rent', 'cat-groceries', 'cat-food', 'cat-transport', 'cat-bills', 'cat-shopping'];
+      const first = dormant.filter(c => STARTERS.includes(c.id));
+      const rest  = dormant.filter(c => !STARTERS.includes(c.id));
+      html += rowsOf(first.length ? first : dormant);
+      if (first.length && rest.length) html += fold(rest, 'More categories');
     }
-    html += dormant.map(c => categoryRowHTML(c, 0, 0, recs[c.id])).join('');
   }
 
   listEl.innerHTML = html;
@@ -147,16 +182,6 @@ async function renderBudgetPage() {
   /* Inline edit wiring */
   listEl.querySelectorAll('.budget-amount-display').forEach(el => {
     el.addEventListener('click', () => startEdit(el));
-  });
-
-  /* Per-row "apply suggested budget" chips */
-  listEl.querySelectorAll('.budget-suggest-chip').forEach(el => {
-    el.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      await BudgetStore.set(currentMonth, el.dataset.cat, parseFloat(el.dataset.amount));
-      await renderBudgetPage();
-      showToast('Budget set from suggestion', 'success');
-    });
   });
 
   /* Bulk "Suggest budgets from your last 3 months" banner */
@@ -198,18 +223,17 @@ async function renderBudgetPage() {
   }
 }
 
-function categoryRowHTML(cat, spent, budget, rec) {
+function categoryRowHTML(cat, spent, budget) {
   const pct      = budget > 0 ? (spent / budget) * 100 : 0;
   const over     = budget > 0 && spent > budget;
   const barPct   = Math.min(pct, 100);
-  const barColor = pct >= 100 ? 'var(--color-expense)' : pct >= 75 ? 'var(--color-transfer)' : 'var(--color-income)';
+  /* red only once you're actually over — a fixed cost spent exactly to its
+     limit (daycare 620 of 620) isn't an alarm */
+  const barColor = over ? 'var(--color-expense)' : pct >= 75 ? 'var(--color-transfer)' : 'var(--color-income)';
 
-  const suggestChip = (!(budget > 0) && rec > 0)
-    ? `<button type="button" class="budget-suggest-chip" data-cat="${cat.id}" data-amount="${rec}" title="Apply suggested budget from your last 3 months">~${formatCurrency(rec)}</button>`
-    : '';
   const budgetDisplay = budget > 0
     ? `<button type="button" class="budget-amount-display" data-cat="${cat.id}" data-value="${budget}" title="Edit limit">${formatCurrency(budget)}</button>`
-    : `<button type="button" class="budget-amount-display budget-set-btn" data-cat="${cat.id}" data-value="0" aria-label="Set a monthly limit for ${escapeHTML(cat.name)}">+ Set limit</button>${suggestChip}`;
+    : `<button type="button" class="budget-amount-display budget-set-btn" data-cat="${cat.id}" data-value="0" aria-label="Set a monthly limit for ${escapeHTML(cat.name)}">+ Set limit</button>`;
 
   return `
     <div class="budget-row" data-cat="${cat.id}">

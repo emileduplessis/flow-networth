@@ -195,11 +195,13 @@ function renderUnpaid() {
     amt.textContent = formatCurrency(0);
     sub.textContent = "All caught up — nothing waiting to be paid.";
     btn.disabled = true;
+    btn.hidden = true;             /* nothing to settle — don't offer the action */
     panel.classList.add('hours-unpaid--clear');
   } else {
     amt.textContent = '~' + formatCurrency(u.estimated);
     sub.textContent = `${fmtHours(u.hours)} · ${u.count} day${u.count === 1 ? '' : 's'} unpaid · est. at ${formatCurrency(jobRate())}/h`;
     btn.disabled = false;
+    btn.hidden = false;
     panel.classList.remove('hours-unpaid--clear');
   }
 }
@@ -233,7 +235,7 @@ function updatePaidBonus() {
     el.textContent = `+${formatCurrency(s.bonus)} over the estimate (bonus)`;
     el.className = 'paid-bonus paid-bonus--up';
   } else if (s.bonus < -0.005) {
-    el.textContent = `${formatCurrency(s.bonus)} under the estimate`;
+    el.textContent = `${formatSigned(s.bonus)} under the estimate`;
     el.className = 'paid-bonus paid-bonus--down';
   } else {
     el.textContent = 'Matches the estimate exactly';
@@ -341,7 +343,7 @@ function renderPayouts() {
     const bonus = p.bonus > 0.005
       ? `<span class="payout__bonus payout__bonus--up">+${formatCurrency(p.bonus)}</span>`
       : p.bonus < -0.005
-      ? `<span class="payout__bonus payout__bonus--down">${formatCurrency(p.bonus)}</span>`
+      ? `<span class="payout__bonus payout__bonus--down">${formatSigned(p.bonus)}</span>`
       : '';
     const nTx = payoutTxIds(p).length;
     const merge = nTx > 1
@@ -469,7 +471,7 @@ function renderQuickMeta() {
   const rate = jobRate();
   el.textContent = rate > 0
     ? `at ${formatCurrency(rate)}/h · added unlogged — tap a shift to log it`
-    : 'set an hourly rate on your job to estimate pay';
+    : 'Set an hourly rate on your job to see what you’ve earned.';
 }
 
 async function quickLog(e) {
@@ -854,7 +856,7 @@ function renderList() {
   if (!_shifts.length) {
     el.innerHTML = `<div class="empty-state" style="padding:36px 24px;text-align:center;">
         <div style="font-weight:600;color:var(--color-text);margin-bottom:6px;">No hours logged yet</div>
-        <div style="font-size:.8125rem;">Tap <strong>+ Log shift</strong> — or a preset above — to add your first one.</div>
+        <div style="font-size:.8125rem;">Add a job, then type your hours in <strong>Quick log</strong> — or use <strong>More options</strong> for start/end times and tips.</div>
       </div>`;
     return;
   }

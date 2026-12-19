@@ -176,6 +176,9 @@ select.form-control {
   transition: border-color var(--transition);
   font-family: inherit;
 }
+/* a long custom category or account name used to stretch a filter select
+   across the toolbar and knock the rest onto extra rows */
+.tx-toolbar__row--filters .select--sm { max-width: 170px; text-overflow: ellipsis; }
 .select--sm:focus { border-color: var(--color-accent); box-shadow: 0 0 0 2px var(--color-accent-light); }
 
 /* Type toggle */
@@ -410,7 +413,8 @@ body.addtx-open { overflow: hidden; }
 /* --- Toast --- */
 .toast-container {
   position: fixed; bottom: 24px; right: 20px;
-  z-index: 600; display: flex; flex-direction: column; gap: 6px;
+  /* above modals, the add popup and the tour shade — a message behind a blur is no message */
+  z-index: 9500; display: flex; flex-direction: column; gap: 6px;
 }
 @media (max-width: 768px) {
   .toast-container { bottom: calc(var(--bottom-nav-height) + 12px); }
@@ -428,6 +432,7 @@ body.addtx-open { overflow: hidden; }
 }
 .toast--success { background: var(--color-income-light);  border-color: rgba(0,209,143,.35);  color: var(--color-income); }
 .toast--error   { background: var(--color-expense-light); border-color: rgba(255,92,122,.35); color: var(--color-expense); }
+.toast--warning { background: rgba(212,166,74,.12); border-color: rgba(212,166,74,.4); color: var(--color-transfer); }
 
 @keyframes toastIn {
   from { transform: translateX(110%); opacity: 0; }
@@ -829,6 +834,7 @@ textarea[data-loading]::placeholder { color: transparent; }
 .insight-card__title { font-size: 0.875rem; font-weight: 600; color: var(--color-text); margin-bottom: 3px; }
 .insight-card__text { font-size: 0.8125rem; color: var(--color-text-muted); line-height: 1.55; }
 .insight-card__text strong { color: var(--color-text); font-weight: 600; }
+.insight-card__more { display: inline-block; margin-top: 6px; font-size: .75rem; color: var(--color-text-light); }
 .insight-card__text a { color: var(--color-text); white-space: nowrap; }
 .insight-card--up   { border-left-color: var(--color-income); }
 .insight-card--up   .insight-card__icon { color: var(--color-income); }
@@ -844,3 +850,13 @@ textarea[data-loading]::placeholder { color: transparent; }
 .insights-empty__icon { display: block; line-height: 0; opacity: .35; margin-bottom: 10px; }
 .insights-empty__title { font-weight: 600; color: var(--color-text); margin-bottom: 6px; font-size: 0.875rem; }
 .insights-empty__text { font-size: 0.75rem; line-height: 1.6; max-width: 300px; margin: 0 auto; }
+
+/* Account colour picker (accounts modal) */
+.color-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.color-swatch {
+  width: 28px; height: 28px; padding: 0; cursor: pointer;
+  background: var(--sw); border: 1px solid var(--color-border);
+  outline: 2px solid transparent; outline-offset: 2px;
+}
+.color-swatch.is-on { outline-color: var(--color-text); }
+.color-swatch:focus-visible { outline-color: var(--color-text-muted); }

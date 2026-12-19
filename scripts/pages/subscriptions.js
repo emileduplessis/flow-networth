@@ -15,7 +15,9 @@ const SUB_PRESETS = [
   { name: 'Phone plan',      amount: 45,    frequency: 'monthly', color: '#10b981' },
 ];
 const FREQ_LABEL  = { monthly: 'Monthly', yearly: 'Yearly', weekly: 'Weekly' };
-const FREQ_FACTOR = { monthly: 1, yearly: 1/12, weekly: 4.33 };
+/* 52/12, not 4.33 — the same factor the dashboard uses, so the two pages'
+   monthly totals agree to the cent */
+const FREQ_FACTOR = { monthly: 1, yearly: 1/12, weekly: 52 / 12 };
 
 /* tax rates by region — only Quebec for now (GST 5% + QST 9.975%) */
 const TAX_RATES = { qc: 0.14975 };
@@ -78,10 +80,10 @@ function subRowHTML(sub, paused) {
         <button class="btn btn--ghost btn--sm sub-edit-btn" data-id="${sub.id}" title="Edit">
           <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
         </button>
-        <button class="btn btn--ghost btn--sm sub-toggle-btn" data-id="${sub.id}" title="${paused ? 'Resume' : 'Pause'}">
+        <button class="btn btn--ghost btn--sm sub-toggle-btn" data-id="${sub.id}" title="${paused ? 'Resume' : 'Pause'}" aria-label="${paused ? 'Resume' : 'Pause'} ${escapeHTML(sub.name)}">
           ${paused
-            ? `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>`
-            : `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`
+            ? `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 19 12 6 20 6 4"/></svg>`
+            : `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="9" y1="5" x2="9" y2="19"/><line x1="15" y1="5" x2="15" y2="19"/></svg>`
           }
         </button>
         ${!paused && days <= 0
@@ -104,7 +106,7 @@ function renderList(subs) {
     listEl.innerHTML = active.length
       ? active.sort((a,b) => a.nextDue.localeCompare(b.nextDue)).map(s => subRowHTML(s, false)).join('')
       : `<div style="padding:40px 24px;text-align:center;color:var(--color-text-muted);">
-           <div style="font-size:1.75rem;margin-bottom:12px;">📦</div>
+           <div style="margin-bottom:12px;opacity:.5;" aria-hidden="true">${typeof lucideSVG === 'function' ? lucideSVG('package', 28) : ''}</div>
            <div style="font-size:.9375rem;font-weight:600;color:var(--color-text);margin-bottom:6px;">No subscriptions yet</div>
            <div style="font-size:.8125rem;">Click <strong>Add subscription</strong> to track your first service.</div>
          </div>`;
@@ -173,7 +175,7 @@ async function loadFormOptions() {
   if (catSel) {
     const expense = _categories.filter(c => c.type === 'expense' || c.type === 'both');
     catSel.innerHTML = '<option value="">— none —</option>' +
-      expense.map(c => `<option value="${c.id}">${c.icon} ${escapeHTML(c.name)}</option>`).join('');
+      expense.map(c => `<option value="${c.id}">${escapeHTML(c.name)}</option>`).join('');
   }
 
   const colorRow = document.getElementById('colorRow');
@@ -345,19 +347,21 @@ async function renderAnalytics(subs) {
   /* ---- upcoming 30 days ---- */
   const upcomingEl = document.getElementById('upcomingList');
   if (upcomingEl) {
-    const today = todayISO();
-    const cutoff = new Date(); cutoff.setDate(cutoff.getDate() + 30);
-    const cutoffISO = isoLocal(cutoff);
-    const upcoming = subs
-      .filter(s => s.active !== false && s.nextDue >= today && s.nextDue <= cutoffISO)
-      .sort((a, b) => a.nextDue.localeCompare(b.nextDue));
+    /* same list as the dashboard's Upcoming bills: overdue bills stay on it
+       (they used to vanish the day after their due date), and a weekly bill
+       shows each time it falls due */
+    const byId = Object.fromEntries(subs.map(s => [s.id, s]));
+    const upcoming = (typeof InsightsEngine !== 'undefined'
+      ? InsightsEngine.upcomingBills(subs, { withinDays: 30, max: 50 }).bills
+      : []).map(b => ({ ...byId[b.id], nextDue: b.date, _days: b.daysUntil }));
 
     if (!upcoming.length) {
       upcomingEl.innerHTML = `<div style="padding:24px;text-align:center;color:var(--color-text-muted);font-size:.8125rem;">No bills due in the next 30 days.</div>`;
     } else {
       upcomingEl.innerHTML = upcoming.map(s => {
-        const d = daysUntil(s.nextDue);
-        const badge = d === 0 ? `<span class="subs-badge subs-badge--today">Today</span>`
+        const d = s._days;
+        const badge = d < 0 ? `<span class="subs-badge subs-badge--today">${-d}d overdue</span>`
+          : d === 0 ? `<span class="subs-badge subs-badge--today">Today</span>`
           : d <= 3 ? `<span class="subs-badge subs-badge--soon">In ${d}d</span>`
           : `<span class="subs-badge subs-badge--normal">${formatDateShort(s.nextDue)}</span>`;
         return `

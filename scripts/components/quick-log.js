@@ -17,10 +17,18 @@ let _incomeCats = [];
 let _jobs = [];
 let _onLogged = null;
 
-/* The default job chosen in Settings (a JobStore job), or null. */
+/* The job to log against: the default chosen in Settings, else the one last
+   used in the Hours Tracker, else the only active job. Without the fallbacks a
+   user with exactly one job (and no "default" picked) saw "No pay rate yet"
+   next to pay computed at that job's rate. */
 function defaultJob() {
   if (typeof JobStore === 'undefined') return null;
-  return _jobs.find(j => j.id === JobStore.getDefaultId()) || null;
+  const active = _jobs.filter(j => !j.archived);
+  let lastUsed = null;
+  try { lastUsed = localStorage.getItem('pf_quick_job'); } catch (_) {}
+  return _jobs.find(j => j.id === JobStore.getDefaultId())
+      || active.find(j => j.id === lastUsed)
+      || (active.length === 1 ? active[0] : null);
 }
 let _selected = null;            /* selected day, YYYY-MM-DD */
 let _mode = 'hours';             /* 'hours' | 'times' */
@@ -48,14 +56,6 @@ function weekDays() {
     out.push({ date: ds, dow: DOW[i], num: d.getDate(), isToday: ds === t, isFuture: ds > t });
   }
   return out;
-}
-
-/* start time + decimal hours → end "HH:MM" (wraps past midnight) */
-function addHours(start, h) {
-  const [hh, mm] = start.split(':').map(Number);
-  let total = hh * 60 + mm + Math.round(h * 60);
-  total = ((total % 1440) + 1440) % 1440;
-  return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
 }
 
 /* Shared save: add the shift as "unlogged" — no income transaction. Flip it
@@ -98,12 +98,10 @@ function renderHint() {
   } else if (rate > 0) {
     el.innerHTML = `${name}Paid <strong>${formatCurrency(rate)}/h</strong>${acc ? ` → ${escapeHTML(acc.name)}` : ''}`;
     el.hidden = false;
-  } else if (name) {
-    el.innerHTML = name.replace(/ · $/, '');
-    el.hidden = false;
   } else {
-    el.innerHTML = '';
-    el.hidden = true;
+    /* no rate yet: hours still log, but say why the pay reads $0 */
+    el.innerHTML = `${name}No pay rate yet — <a href="/hours-tracker">set one</a> to see what you’ve earned.`;
+    el.hidden = false;
   }
 }
 
@@ -147,7 +145,8 @@ async function submitForm(e) {
     } else {
       const hours = parseFloat(document.getElementById('qlHours').value) || 0;
       if (hours <= 0) { setFieldError('qlHours', 'Enter the number of hours'); return; }
-      start = '09:00'; end = addHours(start, hours);
+      start = ''; end = '';     /* hours only — don't invent clock times */
+      base.hours = hours;
     }
     data = { ...base, start, end, payMode: 'hourly', rate: (dj ? dj.rate : job.rate) || 0, fixedPay: 0 };
   }

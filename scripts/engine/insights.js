@@ -19,8 +19,13 @@ const InsightsEngine = {
      - `recurring` is the known scheduled items (active subscriptions),
        expanded across the horizon by their frequency.
 
-     opts: { horizonDays=30, lookbackDays=90, recurring=[], asOf=new Date(), band=1,
-             historyStart=first transaction date }
+     - Below `minHistoryDays` of history there is no trend to speak of (one
+       coffee on day one would extrapolate to −30 coffees), so the run-rate
+       is held at 0 and only scheduled bills move the line; basis.trendReady
+       says which case applies.
+
+     opts: { horizonDays=30, lookbackDays=90, minHistoryDays=14, recurring=[],
+             asOf=new Date(), band=1, historyStart=first transaction date }
      `historyStart` (YYYY-MM-DD) is when tracking began. Pass it when
      `transactions` is one account's subset: otherwise a lone recent transfer
      would be read as that account's whole history and wildly extrapolated.
@@ -30,6 +35,7 @@ const InsightsEngine = {
     const {
       horizonDays  = 30,
       lookbackDays = 90,
+      minHistoryDays = 14,
       recurring    = [],
       asOf         = new Date(),
       band         = 1,
@@ -73,11 +79,12 @@ const InsightsEngine = {
       dailyNet[t.date] = (dailyNet[t.date] || 0) + eff;
       windowNet += eff; sampleCount++;
     });
-    const runRate = windowNet / elapsed;
+    const trendReady = ageDays >= minHistoryDays;
+    const runRate = trendReady ? windowNet / elapsed : 0;
 
     /* volatility: stddev of daily net across the elapsed days (zero-filled) */
     let vol = 0;
-    if (elapsed > 1) {
+    if (trendReady && elapsed > 1) {
       const mean = windowNet / elapsed;
       let sumSq = 0;
       for (let i = 0; i < elapsed; i++) {
@@ -149,7 +156,7 @@ const InsightsEngine = {
       belowZero:     !!belowZero,
       belowZeroDate: belowZero ? belowZero.date : null,
       riskBelowZero: !!riskBelow,
-      basis:         { lookbackDays: elapsed, sampleCount },
+      basis:         { lookbackDays: elapsed, sampleCount, trendReady, minHistoryDays },
     };
   },
   /* Recommend a monthly budget per expense category from trailing history.
@@ -217,13 +224,17 @@ const InsightsEngine = {
 
     const out = [];
 
-    /* 1) overall spending vs last month */
-    const curExp = sumIn(exp, curKey), lastExp = sumIn(exp, lastKey);
+    /* 1) spending so far this month vs the SAME days of last month. Comparing
+          a week-old month against a whole one always read "spending is down". */
+    const dayOfMonth = new Date(asOf).getDate();
+    const upToDay = (t, k) => inMonth(t, k) && Number(t.date.slice(8, 10)) <= dayOfMonth;
+    const curExp  = exp.filter(t => upToDay(t, curKey)).reduce((s, t) => s + t.amount, 0);
+    const lastExp = exp.filter(t => upToDay(t, lastKey)).reduce((s, t) => s + t.amount, 0);
     if (lastExp > 0 && curExp > 0) {
       const diff = curExp - lastExp, pct = Math.round(Math.abs(diff) / lastExp * 100);
       if (Math.abs(diff) >= 50 && pct >= 15) {
         out.push({ id: 'spend-trend', kind: 'spendTrend', tone: diff > 0 ? 'down' : 'up',
-          severity: 0.5 + Math.min(0.49, pct / 200), current: curExp, previous: lastExp, diff, pct });
+          severity: 0.5 + Math.min(0.49, pct / 200), current: curExp, previous: lastExp, diff, pct, day: dayOfMonth });
       }
     }
 
@@ -239,19 +250,23 @@ const InsightsEngine = {
       }
     });
 
-    /* 3) savings rate vs last month */
+    /* 3) savings rate: last complete month vs the one before. A month in
+          progress (one paycheque in, rent already out) isn't a rate yet. */
     const rateFor = k => { const i = sumIn(inc, k); return i > 0 ? (i - sumIn(exp, k)) / i : null; };
-    const curSR = rateFor(curKey), lastSR = rateFor(lastKey);
+    const prevKey = monthsBack(2);
+    const curSR = rateFor(lastKey), lastSR = rateFor(prevKey);
     if (curSR != null && lastSR != null && Math.abs(curSR - lastSR) >= 0.12) {
       const delta = curSR - lastSR;
       out.push({ id: 'savings', kind: 'savingsRate', tone: delta >= 0 ? 'up' : 'down',
-        severity: 0.45 + Math.min(0.4, Math.abs(delta)), rate: curSR, prevRate: lastSR, delta });
+        severity: 0.45 + Math.min(0.4, Math.abs(delta)), rate: curSR, prevRate: lastSR, delta,
+        month: lastKey, prevMonth: prevKey });
     }
 
     /* 4) untracked recurring charges — roughly monthly, stable amount, not a
           tagged/known subscription */
     const known = new Set(subscriptions.map(s => (s.name || '').toLowerCase().trim()).filter(Boolean));
     const groups = {};
+    const recurring = [];
     exp.forEach(t => {
       const note = (t.note || '').toLowerCase().trim();
       if (!note || (t.tags || []).includes('subscription') || known.has(note)) return;
@@ -270,9 +285,14 @@ const InsightsEngine = {
       const mean = amts.reduce((s, a) => s + a, 0) / amts.length;
       const sd   = Math.sqrt(amts.reduce((s, a) => s + (a - mean) ** 2, 0) / amts.length);
       if (mean <= 0 || sd / mean > 0.2) return;
-      out.push({ id: 'recurring:' + (txs[0].note || '').toLowerCase().trim(), kind: 'untrackedRecurring', tone: 'info',
-        severity: 0.6, name: txs[txs.length - 1].note, amount: mean, count: txs.length, cadenceDays: Math.round(medGap) });
+      recurring.push({ id: 'recurring:' + (txs[0].note || '').toLowerCase().trim(), kind: 'untrackedRecurring', tone: 'info',
+        severity: 0.35, name: txs[txs.length - 1].note, amount: mean, count: txs.length, cadenceDays: Math.round(medGap) });
     });
+    /* rent, phone, internet… all qualify on a long history — show the two
+       biggest so they don't crowd out the spending insights, and say how many
+       more there are */
+    recurring.sort((a, b) => b.amount - a.amount);
+    recurring.slice(0, 2).forEach((r, i) => out.push(i === 0 ? { ...r, more: Math.max(0, recurring.length - 2) } : r));
 
     return out.sort((a, b) => b.severity - a.severity).slice(0, max);
   },
@@ -285,13 +305,34 @@ const InsightsEngine = {
      null.  opts: { type } */
   suggestCategory(note, transactions, opts = {}) {
     const { type } = opts;
-    const norm = s => String(s || '').toLowerCase()
+    const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
       .replace(/[^a-z0-9\s]/g, ' ').replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
     const target = norm(note);
     if (!target) return null;
 
+    /* No history yet (or nothing similar in it): fall back to the words in
+       the note itself — a category's own name ("Groceries at Metro") or a
+       common merchant/keyword. A brand-new user otherwise never saw one. */
+    const fromWords = () => {
+      const words = new Set(target.split(' '));
+      const singular = w => w.replace(/s$/, '');
+      const cats = (opts.categories || []).filter(c => !type || c.type === type || c.type === 'both');
+      for (const c of cats) {
+        const nameWords = norm(c.name).split(' ').filter(w => w.length >= 3);
+        if (nameWords.length && nameWords.every(w => words.has(w) || words.has(singular(w)) || [...words].some(x => singular(x) === singular(w)))) {
+          return { categoryId: c.id, count: 0, confidence: 'keyword' };
+        }
+      }
+      for (const [catId, keys] of Object.entries(this.KEYWORDS)) {
+        /* only categories the caller offered (that's what enforces type) */
+        if (!cats.some(c => c.id === catId)) continue;
+        if (keys.some(k => words.has(k))) return { categoryId: catId, count: 0, confidence: 'keyword' };
+      }
+      return null;
+    };
+
     const pool = transactions.filter(t => t.categoryId && t.note && (!type || t.type === type));
-    if (!pool.length) return null;
+    if (!pool.length) return fromWords();
 
     const pickBest = (rows) => {
       const count = {}, latest = {};
@@ -308,10 +349,23 @@ const InsightsEngine = {
     if (exact.length) return { ...pickBest(exact), confidence: 'exact' };
 
     const tokens = new Set(target.split(' ').filter(w => w.length >= 3));
-    if (!tokens.size) return null;
+    if (!tokens.size) return fromWords();
     const similar = pool.filter(t => norm(t.note).split(' ').some(w => w.length >= 3 && tokens.has(w)));
-    if (!similar.length) return null;
+    if (!similar.length) return fromWords();
     return { ...pickBest(similar), confidence: 'similar' };
+  },
+
+  /* common words → built-in category, for suggestCategory's no-history fallback */
+  KEYWORDS: {
+    'cat-groceries': ['grocery', 'groceries', 'supermarket', 'costco', 'walmart', 'loblaws', 'provigo', 'iga', 'sobeys', 'safeway'],
+    'cat-food':      ['restaurant', 'coffee', 'cafe', 'lunch', 'dinner', 'breakfast', 'brunch', 'pizza', 'sushi', 'burger', 'takeout', 'starbucks', 'tim', 'mcdonalds'],
+    'cat-transport': ['uber', 'lyft', 'taxi', 'gas', 'fuel', 'parking', 'bus', 'train', 'transit', 'stm', 'ttc', 'presto', 'opus'],
+    'cat-subs':      ['netflix', 'spotify', 'disney', 'prime', 'icloud', 'subscription', 'youtube'],
+    'cat-rent':      ['rent', 'landlord'],
+    'cat-bills':     ['hydro', 'electricity', 'internet', 'phone', 'mobile', 'water', 'bill', 'bills'],
+    'cat-health':    ['pharmacy', 'doctor', 'dentist', 'physio', 'clinic'],
+    'cat-fitness':   ['gym', 'yoga'],
+    'cat-salary':    ['salary', 'payroll', 'paycheque', 'paycheck', 'wages'],
   },
 
   /* Upcoming recurring bills + their normalized cost. Pure: no DOM, no store.

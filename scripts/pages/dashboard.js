@@ -62,11 +62,11 @@ async function initDashboard() {
   const heroMonthEl = document.getElementById('heroMonthLabel');
   if (heroMonthEl) heroMonthEl.textContent = '· ' + now.toLocaleString('en-US', { month: 'short', year: 'numeric' });
 
-  /* cinematic count-up for the balance */
-  animateValue(document.getElementById('totalBalance'), totalBalance, formatCurrency, 1400);
+  /* quick count-up for the balance */
+  animateValue(document.getElementById('totalBalance'), totalBalance, formatBalance);
   animateValue(document.getElementById('monthIncome'),  monthTotals.income,  formatCurrency);
   animateValue(document.getElementById('monthExpense'), monthTotals.expense, formatCurrency);
-  animateValue(document.getElementById('monthNet'), Math.abs(net), v => (net >= 0 ? '+' : '-') + formatCurrency(v));
+  animateValue(document.getElementById('monthNet'), net, formatSigned);
   _dashboardReady = true;
   const incomeCount  = monthTx.filter(t => t.type === 'income').length;
   const expenseCount = monthTx.filter(t => t.type === 'expense').length;
@@ -74,7 +74,7 @@ async function initDashboard() {
   setText('monthExpenseSub', expenseCount === 1 ? '1 transaction' : `${expenseCount} transactions`);
 
   const netEl = document.getElementById('monthNet');
-  if (netEl) netEl.style.color = net >= 0 ? 'var(--color-income)' : 'var(--color-expense)';
+  if (netEl) netEl.style.color = signColor(net);
 
   /* Change pill next to the balance (wallet staple) */
   const pill = document.getElementById('balanceChangePill');
@@ -115,13 +115,22 @@ async function initDashboard() {
   const longNet  = allTx.length ? netOver(longW.days)  : 0;
 
   setText('shortChangeLabel', shortW.label);
-  setText('longChangeLabel',  longW.label);
-  setText('ninetyDayChange', (shortNet >= 0 ? '+' : '') + formatCurrency(shortNet));
-  setText('yearChange',      (longNet  >= 0 ? '+' : '') + formatCurrency(longNet));
+  setText('ninetyDayChange', formatSigned(shortNet));
   const ycEl  = document.getElementById('yearChange');
   const ndcEl = document.getElementById('ninetyDayChange');
-  if (ycEl)  ycEl.style.color  = longNet  >= 0 ? 'var(--color-income)' : 'var(--color-expense)';
-  if (ndcEl) ndcEl.style.color = shortNet >= 0 ? 'var(--color-income)' : 'var(--color-expense)';
+  if (ndcEl) ndcEl.style.color = signColor(shortNet);
+  /* A brand-new account has all its history inside the short window, so the
+     long cell repeated the same figure. Show where you started instead. */
+  if (allTx.length && Math.abs(shortNet - longNet) < 0.005) {
+    const started = accounts.reduce((s, a) => s + (Number(a.initialBalance) || 0), 0);
+    setText('longChangeLabel', 'Started with');
+    setText('yearChange', formatBalance(started));
+    if (ycEl) ycEl.style.color = '';
+  } else {
+    setText('longChangeLabel', longW.label);
+    setText('yearChange', formatSigned(longNet));
+    if (ycEl) ycEl.style.color = signColor(longNet);
+  }
 
   /* Projected balance — drawn by renderBalanceChart, which can be re-run on its
      own when the mode, account or period changes (or once the crypto snapshot
@@ -141,7 +150,7 @@ async function initDashboard() {
   /* crypto folds into net worth (not the cash balance); non-blocking so a
      wallet/network hiccup never breaks the rest of the dashboard */
   renderCrypto(totalBalance).catch(console.error);
-  await renderRecentTransactions(allTx.slice(0, RECENT_TX_COUNT));
+  await renderRecentTransactions(allTx.slice(0, RECENT_TX_COUNT), accounts);
 }
 
 /* ---- Projected balance panel -----------------------------------------------
@@ -270,6 +279,18 @@ async function renderBalanceChart({ quiet = false } = {}) {
 
   if (!allTx.length) {
     empty?.removeAttribute('hidden');
+    /* step-aware copy: an account comes first, then the history starts */
+    const msg = document.getElementById('balanceChartEmptyMsg');
+    const link = document.getElementById('balanceChartEmptyLink');
+    if (msg && link) {
+      if (accounts.length) {
+        msg.textContent = 'Your balance history starts with your first transaction.';
+        link.textContent = 'Add a transaction →'; link.href = '/add-transaction';
+      } else {
+        msg.textContent = 'No balance history yet.';
+        link.textContent = 'Add an account to get started →'; link.href = '/transactions?new=account';
+      }
+    }
     renderForecast(allTx, accounts, subs);   /* hides the forecast header */
     if (note) note.hidden = true;
     return;
@@ -451,7 +472,7 @@ function renderNwGoal(netWorth) {
   const pct = target > 0 ? Math.max(0, (cur / target) * 100) : 0;
   ringEl.innerHTML = ringSVG(Math.min(pct, 100), pct >= 100 ? 'var(--color-income)' : '#ffffff', 54);
   pctEl.textContent = `${Math.round(pct)}%`;
-  if (detailEl) detailEl.innerHTML = `${formatCurrency(cur)} <span class="nw-goal__of">of ${formatCurrency(target)}</span>`;
+  if (detailEl) detailEl.innerHTML = `${formatBalance(cur)} <span class="nw-goal__of">of ${formatCurrency(target)}</span>`;
   if (paceEl) {
     if (cur >= target) { paceEl.textContent = '✓ Goal reached'; paceEl.className = 'nw-goal__pace nw-goal__pace--up'; }
     else { paceEl.textContent = `▲ ${formatCurrency(target - cur)} to go`; paceEl.className = 'nw-goal__pace'; }
@@ -521,7 +542,7 @@ function revealCrypto(on) {
 function paintCryptoValues(snap) {
   const suffix = snap.anyMissing ? ' +' : '';
   setText('cryptoSectionTotal', formatCurrency(snap.total) + suffix);
-  animateValue(document.getElementById('statCryptoTotal'), snap.total, v => formatCurrency(v) + suffix, 1400);
+  animateValue(document.getElementById('statCryptoTotal'), snap.total, v => formatCurrency(v) + suffix);
   const range = CryptoBalances.RANGES[_cryptoRangeIdx % CryptoBalances.RANGES.length];
   setText('cryptoRangeBtn', range.label);
   paintCryptoTiles(CryptoBalances.cachedRange(range.key), range.label);
@@ -561,7 +582,7 @@ async function renderCrypto(bankBalance) {
 
   /* net worth = cash + crypto, in the stat bar and the savings goal */
   const paintNetWorth = snap => {
-    animateValue(document.getElementById('statNetWorth'), bankBalance + snap.total, formatCurrency, 1400);
+    animateValue(document.getElementById('statNetWorth'), bankBalance + snap.total, formatBalance);
     renderNwGoal(bankBalance + snap.total);
   };
   if (_cryptoSnap) paintNetWorth(_cryptoSnap);   /* last known, until the live lookup lands */
@@ -689,11 +710,13 @@ function renderForecast(allTx, accounts, subs, { days = 30, historyStart = null 
   const fc = InsightsEngine.forecastBalance(allTx, accounts, {
     horizonDays: Math.min(days, MAX_PROJECTION_DAYS), lookbackDays: days, recurring, historyStart,
   });
+  /* too little history for a trend and no bills on the calendar → nothing honest to project */
+  if (!fc.basis.trendReady && !fc.scheduled.length) { hideHead(); return null; }
   const span = projectionSpanLabel(fc.horizonDays);
   if (head) head.hidden = false;
 
   setText('forecastLabel', `Projected · in ${span}`);
-  setText('forecastEnd', formatCurrency(fc.endBalance));
+  setText('forecastEnd', formatBalance(fc.endBalance));
 
   const netEl = document.getElementById('forecastNet');
   if (netEl) {
@@ -718,7 +741,9 @@ function renderForecast(allTx, accounts, subs, { days = 30, historyStart = null 
   }
 
   const bills = fc.scheduled.length;
-  setText('forecastBasis', fc.basis.sampleCount
+  setText('forecastBasis', !fc.basis.trendReady
+    ? `Scheduled bills only — your spending trend joins the forecast after ${fc.basis.minHistoryDays} days of history. An estimate, not a guarantee.`
+    : fc.basis.sampleCount
     ? `Forecast from your ${fc.basis.lookbackDays}-day trend${bills ? ` + ${bills} scheduled bill${bills === 1 ? '' : 's'}` : ''}. An estimate, not a guarantee.`
     : 'Not enough history yet for a confident projection.');
 
@@ -794,7 +819,12 @@ function accountHistory(allTx, accountId, currentBal, days = 30) {
 /* Responsive sparkline — stretches to its container (preserveAspectRatio
    none) with a non-scaling stroke so the line stays crisp at any size. */
 function sparklineSVG(values, w = 120, h = 48) {
-  const min = Math.min(...values), max = Math.max(...values);
+  let min = Math.min(...values), max = Math.max(...values);
+  /* Give the line a vertical scale of at least 20% of the balance, so a
+     −3% day reads as a dip instead of a cliff (auto-fitting min→max made any
+     change, however small, span the whole tile). */
+  const floor = Math.max(...values.map(v => Math.abs(v))) * 0.2;
+  if (max - min < floor) { const pad = (floor - (max - min)) / 2; min -= pad; max += pad; }
   const range = max - min || 1;
   const pts = values.map((v, i) =>
     `${((i / (values.length - 1)) * w).toFixed(1)},${(h - 2 - ((v - min) / range) * (h - 4)).toFixed(1)}`
@@ -825,8 +855,30 @@ function renderAccounts(accounts, balanceMap, allTx) {
   const el = document.getElementById('accountTiles');
   if (!el) return;
 
+  /* First run: spell out the two steps, in order — every number on the
+     dashboard builds from an account, so that comes first. */
   if (!accounts.length) {
-    el.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No accounts yet. <a href="/transactions">Add one →</a></div>`;
+    el.innerHTML = `
+      <div class="get-started" style="grid-column:1/-1;">
+        <div class="term-label">Get started</div>
+        <ol class="get-started__steps">
+          <li class="get-started__step is-current">
+            <span class="get-started__num" aria-hidden="true">1</span>
+            <div class="get-started__text">
+              <strong>Add an account</strong>
+              <span>Your bank, cash or credit card, with today’s balance. Every number here builds from it.</span>
+            </div>
+            <a class="btn btn--primary btn--sm" href="/transactions?new=account">Add account</a>
+          </li>
+          <li class="get-started__step">
+            <span class="get-started__num" aria-hidden="true">2</span>
+            <div class="get-started__text">
+              <strong>Log your first transaction</strong>
+              <span>An expense, income or transfer — it takes a few seconds.</span>
+            </div>
+          </li>
+        </ol>
+      </div>`;
     return;
   }
 
@@ -862,13 +914,33 @@ function renderAccounts(accounts, balanceMap, allTx) {
         </div>
         <div class="acct-tile__row2">
           <div class="acct-tile__figures">
-            <div class="acct-tile__bal font-display" style="${bal < 0 ? 'color:var(--color-expense)' : ''}">${formatCurrency(bal)}</div>
+            <div class="acct-tile__bal font-display" style="${bal < 0 ? 'color:var(--color-expense)' : ''}">${formatBalance(bal)}</div>
           </div>
           ${deltaHTML(bal, hist[0])}
         </div>
       </div>`;
   }).join('');
+  fillLastTileRow();
 }
+
+/* The tiles are hairline cells in an auto-fit grid: 5 accounts in a 4-wide
+   row left three empty grey cells beside the 5th. Stretch the last tile
+   across whatever its row has left. Re-run on resize (column count changes). */
+function fillLastTileRow() {
+  const el = document.getElementById('accountTiles');
+  if (!el) return;
+  const tiles = [...el.querySelectorAll(':scope > .acct-tile')];
+  tiles.forEach(t => { t.style.gridColumn = ''; });
+  if (tiles.length < 2) return;
+  const cols = getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length;
+  const rem = tiles.length % cols;
+  if (cols > 1 && rem) tiles[tiles.length - 1].style.gridColumn = `span ${cols - rem + 1}`;
+}
+let _tileResizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(_tileResizeTimer);
+  _tileResizeTimer = setTimeout(fillLastTileRow, 120);
+});
 
 /* ---- Swap accounts (dashboard customize mode) ------------------------------
    Same model as the panels: two accounts trade places. Drag one by its grip
@@ -1015,7 +1087,7 @@ function renderAllocation(accounts, balanceMap) {
   }).join('');
 }
 
-async function renderRecentTransactions(txs) {
+async function renderRecentTransactions(txs, accounts = []) {
   const el = document.getElementById('recentTransactions');
   if (!el) return;
   if (!txs.length) {
@@ -1023,7 +1095,8 @@ async function renderRecentTransactions(txs) {
     return;
   }
   const cats = await Promise.all(txs.map(t => CategoryStore.getById(t.categoryId)));
-  el.innerHTML = txs.map((t, i) => txItemHTML(t, cats[i])).join('');
+  const accName = Object.fromEntries(accounts.map(a => [a.id, a.name]));
+  el.innerHTML = txs.map((t, i) => txItemHTML(t, cats[i], accName)).join('');
   /* tap a recent row to edit it; return here (dashboard) when done */
   el.querySelectorAll('.tx-item[data-id]').forEach(item => {
     item.style.cursor = 'pointer';
@@ -1034,14 +1107,19 @@ async function renderRecentTransactions(txs) {
   });
 }
 
-function txItemHTML(t, cat) {
-  const sign = t.type === 'income' ? '+' : t.type === 'expense' ? '−' : '↔';
+function txItemHTML(t, cat, accName = {}) {
+  /* a transfer moves money, it doesn't add or remove it: no sign (the "↔"
+     prefix rendered as a stray glyph), and the meta line says from → to */
+  const sign = t.type === 'income' ? '+' : t.type === 'expense' ? '−' : '';
+  const meta = t.type === 'transfer'
+    ? `${escapeHTML(accName[t.accountId] || '—')} → ${escapeHTML(accName[t.toAccountId] || '—')}`
+    : escapeHTML(cat?.name || '—');
   return `
     <div class="tx-item" data-id="${t.id}">
       <div class="tx-icon tx-icon--${t.type}">${categoryIconHTML(cat, 18)}</div>
       <div class="tx-info">
-        <div class="tx-name">${escapeHTML(t.note) || cat?.name || 'Transaction'}</div>
-        <div class="tx-meta">${formatDate(t.date)} · ${cat?.name || '—'}</div>
+        <div class="tx-name">${escapeHTML(t.note) || escapeHTML(cat?.name) || 'Transaction'}</div>
+        <div class="tx-meta">${formatDate(t.date)} · ${meta}</div>
       </div>
       <div class="tx-amount tx-amount--${t.type}">${sign}${formatCurrency(t.amount)}</div>
     </div>
@@ -1050,8 +1128,24 @@ function txItemHTML(t, cat) {
 
 function setText(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
 
+/* The Log hours panel is for people who track hours: shown when Main use is
+   "hours" or "both", or once any shift exists — not pushed on everyone. */
+async function applyQuickLogVisibility() {
+  const panel = document.getElementById('quickLog');
+  if (!panel) return;
+  const focus = SettingsStore.getNavPrefs().focus;
+  let show = focus === 'hours' || focus === 'both';
+  if (!show && typeof ShiftStore !== 'undefined') {
+    try { show = (await ShiftStore.getAll()).length > 0; } catch (_) {}
+  }
+  panel.hidden = !show;
+  /* remembered so the next visit starts right, with no panel popping in or out */
+  try { localStorage.setItem('pf_ql_show', show ? '1' : '0'); } catch (_) {}
+}
+
 /* Show the focus-question popup; `then` runs once it's answered or skipped.
-   Skip saves the current default (both, Money pinned) so it isn't asked again. */
+   Skip saves the plain-finance default (money) so it isn't asked again; the
+   Log hours panel still appears once a shift is logged. */
 function openFocusAsk(then) {
   const overlay = document.getElementById('focusAsk');
   if (!overlay) { then?.(); return; }
@@ -1070,19 +1164,23 @@ function openFocusAsk(then) {
       await SettingsStore.setNavPrefs({ focus, slot: focus === 'hours' ? 'shifts' : 'money' });
     } catch (_) {}   /* still saved on this device */
     window.PFNav?.refresh();
+    await applyQuickLogVisibility();
     if (!skipped) showToast(focus === 'hours' ? 'Hours Tracker pinned — + now logs hours' : 'Saved — change it any time in Settings', 'success');
     then?.();
   }
-  function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); close('both', true); } }
+  function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); close('money', true); } }
 
   overlay.querySelectorAll('[data-focus]').forEach(btn =>
     btn.addEventListener('click', () => close(btn.dataset.focus, false)));
-  overlay.querySelector('[data-focus-skip]')?.addEventListener('click', () => close('both', true));
+  overlay.querySelector('[data-focus-skip]')?.addEventListener('click', () => close('money', true));
   document.addEventListener('keydown', onKey, true);
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
   window.hideAppLoader?.();     /* the panels have their own placeholders */
+  const quickLog = document.getElementById('quickLog');
+  if (quickLog) quickLog.hidden = !['hours', 'both'].includes(SettingsStore.getNavPrefs().focus)
+    && localStorage.getItem('pf_ql_show') !== '1';
   /* read alongside the sign-in and due-bill check; if a bill is logged, these are read again */
   warmReads(TransactionStore.getAll(), AccountStore.getAll(), SubscriptionStore.getAll());
   let user;
@@ -1099,6 +1197,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   /* pull synced settings, then the Projected balance mode + account */
   try { await SettingsStore.hydrateLocalDefaults(); } catch (_) {}
+  applyQuickLogVisibility();    /* not awaited: the balances matter more */
   await loadBalancePrefs();
   showCryptoEarly(user.id);
 
@@ -1116,12 +1215,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     showErrorState('recentTransactions', 'Transactions unavailable.');
   }
 
-  /* Focus question — a popup on an account's first login (never for guests),
-     until answered; the answer sets the mobile bottom bar. Read after
+  /* Focus question — a popup on the first visit, guests too, until answered;
+     it decides whether the Log hours panel shows and sets the mobile bottom
+     bar. Read after
      hydrateLocalDefaults so an answer from another device counts. The
      first-visit tour (scripts/components/tour.js) waits until it's closed. */
   const startTour = () => window.PFTour?.maybeStart();
-  if (!user.isGuest && !SettingsStore.getNavPrefs().focus) openFocusAsk(startTour);
+  if (!SettingsStore.getNavPrefs().focus) openFocusAsk(startTour);
   else startTour();
 
   initAccountReorder();

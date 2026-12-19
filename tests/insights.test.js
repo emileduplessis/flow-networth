@@ -61,6 +61,33 @@ test('forecastBalance — run-rate trend', async (t) => {
   });
 });
 
+test('forecastBalance — needs history before trending', async (t) => {
+  await t.test('one expense today does not extrapolate into a 30-day slide', () => {
+    const txns = [{ type: 'expense', amount: 14.75, date: daysBefore(0), accountId: 'a' }];
+    const fc = InsightsEngine.forecastBalance(txns, ACCT, { horizonDays: 30, asOf: ASOF });
+    assert.equal(fc.basis.trendReady, false);
+    assert.equal(fc.runRate, 0);
+    assert.equal(fc.projectedNet, 0);
+    assert.equal(fc.endBalance, fc.current);
+  });
+
+  await t.test('trend kicks in once history reaches minHistoryDays', () => {
+    const txns = [];
+    for (let i = 0; i <= 14; i++) txns.push({ type: 'expense', amount: 10, date: daysBefore(i), accountId: 'a' });
+    const fc = InsightsEngine.forecastBalance(txns, ACCT, { horizonDays: 30, asOf: ASOF });
+    assert.equal(fc.basis.trendReady, true);
+    assert.ok(fc.runRate < 0);
+  });
+
+  await t.test('young history still projects scheduled bills', () => {
+    const recurring = [{ amount: 50, frequency: 'monthly', nextDue: daysAfter(5) }];
+    const txns = [{ type: 'expense', amount: 14.75, date: daysBefore(0), accountId: 'a' }];
+    const fc = InsightsEngine.forecastBalance(txns, ACCT, { horizonDays: 30, asOf: ASOF, recurring });
+    assert.equal(fc.basis.trendReady, false);
+    assert.equal(fc.projectedNet, -50);
+  });
+});
+
 test('forecastBalance — scheduled recurring bills', async (t) => {
   await t.test('a bill due inside the horizon reduces the projected balance', () => {
     const recurring = [{ amount: 200, frequency: 'monthly', nextDue: daysAfter(10), name: 'Rent' }];
@@ -155,15 +182,32 @@ test('generateInsights', async (t) => {
     assert.equal(spike.pct, 300);             // 200 vs avg 50 = +300%
   });
 
-  await t.test('flags a change in savings rate', () => {
+  await t.test('only compares the same days of last month', () => {
+    // ASOF is the 16th: last month's spending after the 16th doesn't count
+    const txns = [ ex(6,10,300,'food','x'), ex(5,10,300,'food','x'), ex(5,25,900,'food','x') ];
+    const trend = InsightsEngine.generateInsights(txns, { asOf: ASOF }).find(i => i.kind === 'spendTrend');
+    assert.equal(trend, undefined, 'same pace → no "spending is down" alarm');
+  });
+
+  await t.test('flags a change in savings rate between complete months', () => {
     const txns = [
-      income(6,1,1000), ex(6,2,200,'food','x'),   // rate 0.8
-      income(5,1,1000), ex(5,2,600,'food','x'),   // rate 0.4
+      income(5,1,1000), ex(5,2,200,'food','x'),   // May (last complete month): rate 0.8
+      income(4,1,1000), ex(4,2,600,'food','x'),   // April: rate 0.4
+      income(6,1,1000), ex(6,2,990,'food','x'),   // June is in progress — ignored
     ];
     const sr = InsightsEngine.generateInsights(txns, { asOf: ASOF }).find(i => i.kind === 'savingsRate');
     assert.ok(sr, 'has savingsRate');
     assert.equal(sr.tone, 'up');              // saving more = good
     assert.ok(Math.abs(sr.delta - 0.4) < 1e-9);
+    assert.equal(sr.month, '2026-05');
+  });
+
+  await t.test('caps untracked recurring charges at two, biggest first', () => {
+    const rec = (note, amt) => [3,4,5].map(m => ex(m,5,amt,'bills',note));
+    const txns = [...rec('Rent', 1200), ...rec('Phone', 55), ...rec('Internet', 65), ...rec('Gym', 40)];
+    const r = InsightsEngine.generateInsights(txns, { asOf: ASOF }).filter(i => i.kind === 'untrackedRecurring');
+    assert.deepEqual(r.map(x => x.name), ['Rent', 'Internet']);
+    assert.equal(r[0].more, 2);
   });
 
   await t.test('detects an untracked, roughly-monthly recurring charge', () => {
@@ -202,6 +246,23 @@ test('suggestCategory', async (t) => {
     tx('Starbucks Coffee', 'coffee', 'expense', '2026-05-02'),
     tx('Payroll deposit', 'salary', 'income', '2026-05-03'),
   ];
+
+  await t.test('with no history, the words in the note suggest a category', () => {
+    const cats = [{ id: 'cat-groceries', name: 'Groceries', type: 'expense' }, { id: 'cat-food', name: 'Restaurants', type: 'expense' },
+                  { id: 'cat-salary', name: 'Salary', type: 'income' }];
+    assert.deepEqual(InsightsEngine.suggestCategory('Groceries at Metro', [], { type: 'expense', categories: cats }),
+      { categoryId: 'cat-groceries', count: 0, confidence: 'keyword' });
+    assert.equal(InsightsEngine.suggestCategory('coffee', [], { type: 'expense', categories: cats }).categoryId, 'cat-food');
+    assert.equal(InsightsEngine.suggestCategory('payroll', [], { type: 'expense', categories: cats }), null, 'income keyword not offered for an expense');
+    assert.equal(InsightsEngine.suggestCategory('zzz', [], { type: 'expense', categories: cats }), null);
+  });
+
+  await t.test('accents do not split a merchant', () => {
+    const h = [tx('Café Myriade', 'coffee'), tx('Cafe Myriade', 'coffee')];
+    const r = InsightsEngine.suggestCategory('café myriade', h, { type: 'expense' });
+    assert.equal(r.confidence, 'exact');
+    assert.equal(r.count, 2);
+  });
 
   await t.test('exact normalized match (ignores digits/punctuation)', () => {
     const r = InsightsEngine.suggestCategory('loblaws #99', history, { type: 'expense' });

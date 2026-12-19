@@ -389,11 +389,43 @@ body.dash-dragging { user-select: none; }
 .dash-tiles {
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
 }
-/* one tile per row on phones — 2-up is too narrow and truncates balances */
+/* one tile per row on phones — 2-up is too narrow and truncates balances.
+   Each is a compact row (name left, balance right, no sparkline): five full
+   tiles used to fill the whole first screen before the month summary. */
 @media (max-width: 560px) {
   .dash-tiles { grid-template-columns: 1fr; }
+  .dash-tiles .acct-tile { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; }
+  .dash-tiles .acct-tile__chart { display: none; }
+  .dash-tiles .acct-tile__row1 { flex: 1; min-width: 0; }
+  .dash-tiles .acct-tile__row2 { flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
 }
 .dash-tiles .empty-state { background: var(--color-surface); grid-column: 1 / -1; }
+
+/* First-run checklist shown in place of the account tiles */
+.get-started { background: var(--color-surface); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.get-started__steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.get-started__step {
+  display: flex; align-items: center; gap: 14px;
+  padding: 12px 0; border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+.get-started__num {
+  flex: none; width: 26px; height: 26px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--color-border);
+  font-family: var(--font-display); font-size: .8125rem;
+}
+.get-started__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: .8125rem; line-height: 1.45; }
+.get-started__text strong { font-size: .9375rem; font-weight: 600; }
+.get-started__step.is-current { color: var(--color-text); }
+.get-started__step.is-current .get-started__num { background: var(--color-text); color: var(--color-bg); border-color: var(--color-text); }
+.get-started__step.is-current .get-started__text span { color: var(--color-text-muted); }
+.get-started__step .btn { flex: none; }
+@media (max-width: 560px) {
+  .get-started__step { flex-wrap: wrap; row-gap: 10px; }
+  .get-started__text { flex-basis: calc(100% - 40px); }
+  .get-started__step .btn { margin-left: 40px; }
+}
 
 .acct-tile {
   background: var(--color-surface);
@@ -461,6 +493,19 @@ body.dash-dragging { user-select: none; }
 .acct-tile__row1 .acct-tile__top { flex: 1; min-width: 0; }
 .acct-tile__row1 .acct-tile__chart { flex: 0 0 38%; max-width: 38%; height: 40px; }
 .acct-tile__row2 { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+
+/* A narrow tile (several accounts side by side) can't hold the name AND a
+   38%-wide sparkline on one row — names were cut to "Desjar…". Below ~260px,
+   the sparkline drops under the name at full width instead. */
+.acct-tile { container-type: inline-size; }
+@container (max-width: 260px) {
+  .acct-tile__row1 { flex-direction: column; align-items: stretch; gap: 8px; }
+  .acct-tile__row1 .acct-tile__chart { flex: none; max-width: none; width: 100%; height: 30px; }
+  /* the % change goes under the balance, and the figure scales with the tile,
+     so seven-figure balances ("1.186.319,78 €") aren't cut to "1.186.319,7…" */
+  .acct-tile__row2 { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .acct-tile__bal { font-size: clamp(.8125rem, 7.6cqi, 1.0625rem); }
+}
 .acct-tile__row2 .acct-tile__figures { min-width: 0; }
 
 /* Grid designs (focus/tracker/compact) stretch a tile taller than its content

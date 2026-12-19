@@ -267,7 +267,7 @@ window.addEventListener('load', () => {
 });
 
 /* --- Number count-up animation --- */
-function animateValue(el, endValue, formatter, duration = 550) {
+function animateValue(el, endValue, formatter, duration = 300) {
   if (!el) return;
   const startValue = parseFloat(el.dataset.animFrom || '0');
   el.dataset.animFrom = String(endValue);
@@ -279,7 +279,7 @@ function animateValue(el, endValue, formatter, duration = 550) {
   const ease = t => 1 - Math.pow(1 - t, 3);
   function tick(now) {
     if (el._animRun !== run) return;
-    const t = Math.min((now - startTime) / duration, 1);
+    const t = Math.max(0, Math.min((now - startTime) / duration, 1));   /* a frame can be stamped before startTime */
     el.textContent = formatter(startValue + (endValue - startValue) * ease(t));
     if (t < 1) requestAnimationFrame(tick);
     else el.textContent = formatter(endValue);

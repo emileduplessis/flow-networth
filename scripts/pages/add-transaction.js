@@ -56,7 +56,9 @@ async function populateAccountSelects() {
   if (sel && !editId && defId && accounts.some(a => a.id === defId)) sel.value = defId;
 
   const tip = document.getElementById('noAccountTip');
-  if (tip) tip.style.display = accounts.length ? 'none' : 'block';
+  if (tip) tip.style.display = accounts.length ? 'none' : 'flex';
+  const submit = document.getElementById('submitBtn');
+  if (submit && !accounts.length) submit.disabled = true;
   /* both selects ship data-loading, so the "No accounts — create one first"
      placeholder can't flash before we actually know there are none */
   ['txAccount', 'txToAccount'].forEach(clearFieldLoading);
@@ -119,13 +121,14 @@ async function updateCategorySuggestion() {
   if (selectedType === 'transfer' || selectedCategory || !note.trim()) {
     el.hidden = true; el.innerHTML = ''; return;
   }
-  const s = InsightsEngine.suggestCategory(note, _allTx, { type: selectedType });
+  const cats = await CategoryStore.getAll();
+  const s = InsightsEngine.suggestCategory(note, _allTx, { type: selectedType, categories: cats });
   if (!s) { el.hidden = true; el.innerHTML = ''; return; }
   const cat = await CategoryStore.getById(s.categoryId);
   if (!cat) { el.hidden = true; el.innerHTML = ''; return; }
   el.hidden = false;
   el.innerHTML = `
-    <span class="cat-suggestion__label">From your history</span>
+    <span class="cat-suggestion__label">${s.confidence === 'keyword' ? 'Suggested' : 'From your history'}</span>
     <button type="button" class="cat-suggestion__chip" data-cat="${s.categoryId}">
       <span class="cat-icon">${categoryIconHTML(cat, 15)}</span>${escapeHTML(cat.name)}
     </button>`;
@@ -235,7 +238,7 @@ async function saveCurrentAsTemplate() {
     amount:      parseFloat(document.getElementById('txAmount').value) || 0,
     note:        document.getElementById('txNote').value.trim(),
     accountId:   document.getElementById('txAccount').value || null,
-    toAccountId: document.getElementById('txToAccount')?.value || null,
+    toAccountId: selectedType === 'transfer' ? (document.getElementById('txToAccount')?.value || null) : null,
     categoryId:  selectedCategory || null,
     tags:        [..._txTags],
   });
@@ -379,7 +382,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         date:        document.getElementById('txDate').value,
         note:        document.getElementById('txNote').value.trim(),
         accountId:   document.getElementById('txAccount').value,
-        toAccountId: document.getElementById('txToAccount')?.value || null,
+        /* only a transfer has a destination — the hidden select still holds a value otherwise */
+        toAccountId: selectedType === 'transfer' ? (document.getElementById('txToAccount')?.value || null) : null,
         categoryId:  selectedCategory,
         type:        selectedType,
         tags:        [..._txTags],
