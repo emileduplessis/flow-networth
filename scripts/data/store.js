@@ -885,6 +885,83 @@ const SubscriptionStore = {
     const { error } = await sb.from('subscriptions').update({ next_due: iso }).eq('id', id);
     if (error) throw new Error(error.message);
   },
+
+  /* ---- auto-log due subscriptions ----
+     Runs on every page load (SupaAuth.requireAuth calls it), so a due bill hits
+     transactions, balances and net worth without the Subscriptions page being
+     opened. Catches up every missed occurrence from nextDue through today in one
+     pass. Memoized per page load: callers share one run and its result.
+     Returns the list of labels logged (e.g. ['Netflix', 'Gym ×2']). */
+  _autoLogPromise: null,
+
+  autoLogDue() {
+    if (!this._autoLogPromise) {
+      this._autoLogPromise = this._autoLogDue().catch(err => {
+        console.warn('Subscription auto-log failed:', err);
+        return [];
+      });
+    }
+    return this._autoLogPromise;
+  },
+
+  async _autoLogDue() {
+    const today = todayISO();
+    const due = (await this.getDue()).filter(s => s.autoLog !== false);
+    if (!due.length) return [];
+    const mode = await this._detect();
+    const logged = [];
+    for (const sub of due) {
+      /* every occurrence from nextDue through today */
+      const dates = [];
+      let cursor = sub.nextDue;
+      const MAX  = 120;   /* safety cap against a malformed-frequency date loop */
+      while (cursor && cursor <= today && dates.length < MAX) {
+        dates.push(cursor);
+        const next = advanceDate(cursor, sub.frequency);
+        if (!next || next <= cursor) { cursor = null; break; }   /* can't advance → stop */
+        cursor = next;
+      }
+      if (!dates.length || !cursor) continue;
+
+      /* Claim the occurrences first by moving next_due only if nobody else has
+         (another tab or device loading at the same moment) — so each bill is
+         logged once. */
+      if (mode === 'table') {
+        const { data, error } = await sb.from('subscriptions')
+          .update({ next_due: cursor })
+          .eq('id', sub.id).eq('next_due', sub.nextDue)
+          .select('id');
+        if (error || !data || !data.length) continue;
+      } else {
+        try { await this.setNextDue(sub.id, cursor); } catch (_) { continue; }
+      }
+
+      try {
+        await TransactionStore.bulkAdd(dates.map(date => ({
+          date,
+          amount:     sub.amount,
+          type:       'expense',
+          categoryId: sub.categoryId || null,
+          accountId:  sub.accountId  || null,
+          note:       sub.name,
+          tags:       ['subscription'],
+        })));
+      } catch (_) {
+        /* nothing logged → give the occurrences back so the next load retries */
+        try {
+          if (mode === 'table') {
+            await sb.from('subscriptions').update({ next_due: sub.nextDue })
+              .eq('id', sub.id).eq('next_due', cursor);
+          } else {
+            await this.setNextDue(sub.id, sub.nextDue);
+          }
+        } catch (_) {}
+        continue;
+      }
+      logged.push(dates.length > 1 ? `${sub.name} ×${dates.length}` : sub.name);
+    }
+    return logged;
+  },
 };
 
 /* ============================================================
