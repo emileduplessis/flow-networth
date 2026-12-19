@@ -1102,7 +1102,7 @@ button.cf-cat .cf-cat__icon { color: var(--color-text-muted); }
 /* Wide: categories sit right of the chart. Both panels share one fixed height,
    so they always line up; a long category list scrolls inside its panel. */
 @media (min-width: 1200px) {
-  .cf-main { grid-template-columns: minmax(0, 1fr) 350px; grid-template-rows: 480px; }
+  .cf-main { grid-template-columns: minmax(0, 1fr) 370px; grid-template-rows: 480px; }
   .cf-panel { display: flex; flex-direction: column; min-height: 0; }
   .cf-chart { flex: 1; height: auto; min-height: 0; }
   .cf-chart canvas { position: absolute; inset: 0; }
@@ -1111,12 +1111,4 @@ button.cf-cat .cf-cat__icon { color: var(--color-text-muted); }
   .cf-cats__list { flex: 1; min-height: 0; overflow-y: auto; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: start; scrollbar-width: thin; }
   .cf-cat { padding: 4px 0; }
   .cf-cat__amt { min-width: 76px; }
-}
-/* Wider still: a large donut beside the list, so the row can be shorter */
-@media (min-width: 1360px) {
-  .cf-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 430px; }
-  .cf-cats, .cf-cats--few { flex-direction: row; align-items: center; gap: 20px; }
-  .cf-cats__donut { flex: 0 0 clamp(230px, 17vw, 290px); height: clamp(230px, 17vw, 290px); }
-  .cf-cats__list { max-height: 100%; }
-  .cf-cat__amt { min-width: 62px; }
 }
