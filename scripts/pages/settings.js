@@ -380,7 +380,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         await SettingsStore.setSubscriptions([]);
         await SettingsStore.setCustomCategories([]);
         /* clear localStorage fallbacks for stores that can run table-less */
-        ['pf_shifts', 'pf_payouts', 'pf_jobs', 'pf_crypto_wallets', 'pf_crypto_lastknown']
+        ['pf_shifts', 'pf_payouts', 'pf_jobs', 'pf_crypto_wallets', 'pf_crypto_lastknown', 'pf_crypto_snap']
           .forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
         showToast('All data deleted.', 'success');
       } catch (err) {

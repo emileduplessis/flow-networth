@@ -133,3 +133,34 @@ test('_fetch retry helper', async (t) => {
     assert.equal(global.fetch.count(), 3);
   });
 });
+
+test('cached snapshot', async (t) => {
+  const store = {};
+  const had = globalThis.localStorage;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: {
+    getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; },
+  } });
+  t.after(() => Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: had }));
+  const wallet = { id: 'w', label: 'Mine', chain: 'btc', addresses: ['bc1qsecretaddress'] };
+  const item = { wallet, amount: 2, fiat: 200, change24h: 1, sparkline: [1, 2], error: null, stale: false };
+  const snap = { wallets: [wallet], items: [item], total: 200, currency: 'CAD', anyMissing: false };
+
+  await t.test('comes back only for the same user and currency, without addresses', () => {
+    CryptoBalances._saveSnapshot('u1', snap);
+    assert.equal(CryptoBalances.cachedSnapshot('u1').total, 200);
+    assert.equal(CryptoBalances.cachedSnapshot('u2'), null);
+    assert.equal(CryptoBalances.cachedSnapshot(null), null);
+    assert.ok(!store.pf_crypto_snap.includes('bc1qsecretaddress'));
+    store.pf_currency = 'USD';
+    assert.equal(CryptoBalances.cachedSnapshot('u1'), null);
+    delete store.pf_currency;
+  });
+
+  await t.test('a missing price falls back to the last known rate', () => {
+    const [filled] = CryptoBalances._fillFromLast([{ ...item, amount: 3, fiat: null, sparkline: [] }], snap);
+    assert.equal(filled.fiat, 300);
+    assert.equal(filled.stale, true);
+    const [none] = CryptoBalances._fillFromLast([{ ...item, fiat: null }], null);
+    assert.equal(none.fiat, null);
+  });
+});

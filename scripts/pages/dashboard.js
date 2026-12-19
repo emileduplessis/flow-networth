@@ -257,7 +257,9 @@ function addCryptoHistory(points, snap, { charts, rangeDays }) {
   }));
 }
 
-async function renderBalanceChart() {
+/* `quiet` swaps new values into the chart already on screen instead of
+   replaying its draw-in animation. */
+async function renderBalanceChart({ quiet = false } = {}) {
   if (!_lastDashData) return;
   const seq = ++_balanceDrawSeq;
   const { allTx, accounts, subs } = _lastDashData;
@@ -294,7 +296,8 @@ async function renderBalanceChart() {
     snap ? accts.concat({ id: '__crypto', initialBalance: snap.total }) : accts,
     bills,
     { days, historyStart: firstTxDate(allTx) });
-  Charts.drawLineChart('balanceCanvas', points, false, projection);
+  if (quiet) Charts.updateLineChart('balanceCanvas', points, projection);
+  else Charts.drawLineChart('balanceCanvas', points, false, projection);
 
   if (!snap) return;
   try { await CryptoBalances.chartFor(pickCryptoRangeKey(days)); } catch (_) { return; }
@@ -483,49 +486,105 @@ function clearNwGoal() {
    A timeframe toggle (24H · 1W · 1M · 1Y · 5Y) re-fetches just the
    sparkline + change for the chosen range; balances are not re-fetched. */
 let _cryptoSnap = null;
+let _cryptoWallets = null;      /* in-flight wallet list, started before the dashboard data */
 /* remembered per-device so the chosen timeframe sticks across reloads */
 let _cryptoRangeIdx = Math.max(0, parseInt(localStorage.getItem('pf_crypto_range'), 10) || 0);
 
-async function renderCrypto(bankBalance) {
-  const section = document.getElementById('cryptoSection');
+/* Put the crypto panel on screen before anything is fetched: last known values
+   when this device has them, otherwise a placeholder tile per wallet. */
+function showCryptoEarly(uid) {
+  if (typeof CryptoBalances === 'undefined') return;
+  const last = CryptoBalances.cachedSnapshot(uid);
+  if (last?.wallets.length) {
+    _cryptoSnap = last;
+    revealCrypto(true);
+    paintCryptoValues(last);
+  }
+  _cryptoWallets = CryptoStore.getAll().then(wallets => {
+    if (!_cryptoSnap && wallets.length) {
+      revealCrypto(true);
+      document.getElementById('cryptoTiles').innerHTML = wallets.map(cryptoTileSkeletonHTML).join('');
+    }
+    return wallets;
+  });
+  _cryptoWallets.catch(() => {});   /* renderCrypto awaits it and handles failure */
+}
+
+function revealCrypto(on) {
+  ['cryptoSection', 'statbarNetWorth', 'statbarCrypto'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.hidden = !on;
+  });
+}
+
+/* Crypto totals + tiles; everything that doesn't need the bank balance. */
+function paintCryptoValues(snap) {
+  const suffix = snap.anyMissing ? ' +' : '';
+  setText('cryptoSectionTotal', formatCurrency(snap.total) + suffix);
+  animateValue(document.getElementById('statCryptoTotal'), snap.total, v => formatCurrency(v) + suffix, 1400);
+  const range = CryptoBalances.RANGES[_cryptoRangeIdx % CryptoBalances.RANGES.length];
+  setText('cryptoRangeBtn', range.label);
+  paintCryptoTiles(CryptoBalances.cachedRange(range.key), range.label);
+}
+
+function paintCryptoTiles(chart, rangeLabel) {
   const tilesEl = document.getElementById('cryptoTiles');
-  const totalEl = document.getElementById('cryptoSectionTotal');
-  const nwCell  = document.getElementById('statbarNetWorth');
-  const cryCell = document.getElementById('statbarCrypto');
-  const hideStatCells = () => {
-    if (nwCell) nwCell.hidden = true;
-    if (cryCell) cryCell.hidden = true;
-  };
-  if (!section || !tilesEl) return;
-  if (typeof CryptoBalances === 'undefined') { return; }
+  if (tilesEl && _cryptoSnap) tilesEl.innerHTML = _cryptoSnap.items
+    .map(it => cryptoTileHTML(it, chart[it.wallet.chain], rangeLabel)).join('');
+}
 
-  let snap;
-  try { snap = await CryptoBalances.snapshot(); }
-  catch { section.hidden = true; hideStatCells(); return; }
+function cryptoTileSkeletonHTML(w) {
+  const chain = CHAINS[w.chain] || { symbol: '?', label: w.chain, color: 'var(--color-text)' };
+  return `
+    <div class="acct-tile crypto-acct-tile" style="--chain:${chain.color};" aria-busy="true">
+      <div class="acct-tile__row1">
+        <div class="acct-tile__top">
+          <span class="acct-tile__avatar">${chain.symbol}</span>
+          <div class="acct-tile__id">
+            <div class="acct-tile__name">${escapeHTML(w.label)}</div>
+            <div class="acct-tile__type">${chain.label}</div>
+          </div>
+        </div>
+        <div class="acct-tile__chart"></div>
+      </div>
+      <div class="acct-tile__row2">
+        <div class="acct-tile__figures">
+          <div class="acct-tile__bal font-display"><span class="skeleton skeleton-num"></span></div>
+          <div class="acct-tile__sub"><span class="skeleton skeleton-num skeleton-num--sm"></span></div>
+        </div>
+      </div>
+    </div>`;
+}
 
-  if (!snap.wallets.length) { section.hidden = true; hideStatCells(); return; }
-  section.hidden = false;
-  _cryptoSnap = snap;
+async function renderCrypto(bankBalance) {
+  if (!document.getElementById('cryptoSection') || typeof CryptoBalances === 'undefined') return;
 
-  /* the chart first drew without crypto, before this async snapshot was ready */
-  if (_balanceMode === 'networth') renderBalanceChart().catch(console.error);
-
-  totalEl.textContent = formatCurrency(snap.total) + (snap.anyMissing ? ' +' : '');
-
-  /* surface net worth (cash + crypto) and the crypto total in the top stat bar.
-     Count both up like the hero balance so they feel as rewarding, not static. */
-  if (nwCell) {
-    nwCell.hidden = false;
+  /* net worth = cash + crypto, in the stat bar and the savings goal */
+  const paintNetWorth = snap => {
     animateValue(document.getElementById('statNetWorth'), bankBalance + snap.total, formatCurrency, 1400);
-  }
-  if (cryCell) {
-    cryCell.hidden = false;
-    const suffix = snap.anyMissing ? ' +' : '';
-    animateValue(document.getElementById('statCryptoTotal'), snap.total, v => formatCurrency(v) + suffix, 1400);
+    renderNwGoal(bankBalance + snap.total);
+  };
+  if (_cryptoSnap) paintNetWorth(_cryptoSnap);   /* last known, until the live lookup lands */
+
+  const pending = _cryptoWallets;
+  _cryptoWallets = null;                         /* later refreshes read a fresh list */
+  let snap;
+  try { snap = await CryptoBalances.snapshot(await (pending || CryptoStore.getAll())); }
+  catch {
+    if (!_cryptoSnap) revealCrypto(false);       /* nothing to show; otherwise keep the last known */
+    return;
   }
 
-  /* goal uses the real net worth (cash + crypto) */
-  renderNwGoal(bankBalance + snap.total);
+  const hadCrypto = !!_cryptoSnap;
+  _cryptoSnap = snap.wallets.length ? snap : null;
+  revealCrypto(!!_cryptoSnap);
+  if (_balanceMode === 'networth' && (_cryptoSnap || hadCrypto)) {
+    renderBalanceChart({ quiet: true }).catch(console.error);
+  }
+  if (!_cryptoSnap) { renderNwGoal(bankBalance); return; }
+
+  paintCryptoValues(snap);
+  paintNetWorth(snap);
 
   const btn = document.getElementById('cryptoRangeBtn');
   if (btn && !btn.dataset.wired) {
@@ -544,7 +603,6 @@ async function renderCrypto(bankBalance) {
    bar because the bigger ranges take a moment to come back from CoinGecko. */
 async function loadCryptoChart() {
   if (!_cryptoSnap || typeof CryptoBalances === 'undefined') return;
-  const tilesEl = document.getElementById('cryptoTiles');
   const btn = document.getElementById('cryptoRangeBtn');
   const bar = document.getElementById('cryptoLoadbar');
   const idx = _cryptoRangeIdx % CryptoBalances.RANGES.length;
@@ -555,8 +613,7 @@ async function loadCryptoChart() {
   try { chart = await CryptoBalances.chartFor(range.key); } catch (_) {}
   if (bar) bar.hidden = true;
   if (btn) btn.disabled = false;
-  if (tilesEl) tilesEl.innerHTML = _cryptoSnap.items
-    .map(it => cryptoTileHTML(it, chart[it.wallet.chain], range.label)).join('');
+  paintCryptoTiles(chart, range.label);
 }
 
 /* Crypto wallet tile — mirrors the account tile design (avatar + name +
@@ -594,7 +651,7 @@ function cryptoTileHTML(r, chart, rangeLabel) {
           <div class="acct-tile__bal font-display">${fiat}</div>
           <div class="acct-tile__sub">${sub}</div>
         </div>
-        ${ok ? cryptoDeltaHTML(change, rangeLabel || '24H') : ''}
+        ${ok ? cryptoDeltaHTML(change, (chart?.changePct != null && rangeLabel) || '24H') : ''}
       </div>
     </div>`;
 }
@@ -1038,6 +1095,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   /* pull synced settings, then the Projected balance mode + account */
   try { await SettingsStore.hydrateLocalDefaults(); } catch (_) {}
   await loadBalancePrefs();
+  showCryptoEarly(user.id);
 
   try {
     await initDashboard();

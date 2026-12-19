@@ -81,10 +81,11 @@ const Charts = {
 
   /* Swap a drawn line chart's historical points in place: no new draw-in
      animation, and one already running carries on with the new data. */
-  updateLineChart(canvasId, points) {
+  updateLineChart(canvasId, points, projection) {
     const s = this._state[canvasId];
     if (!s || s.type !== 'line') return;
     s.data = points;
+    if (projection) s.proj = projection;
     this.drawLineChart(canvasId, points, true);
   },
 

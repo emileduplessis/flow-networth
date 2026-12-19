@@ -77,6 +77,40 @@ const CryptoBalances = {
     catch { /* quota / private mode — non-fatal */ }
   },
 
+  /* ---- last full snapshot (localStorage), so the dashboard can show crypto
+     immediately and refresh it in place. Kept per user and currency; holds
+     wallet names and values, never addresses. ---- */
+  _snapKey: 'pf_crypto_snap',
+  _displayCurrency() { return (localStorage.getItem('pf_currency') || 'CAD').toUpperCase(); },
+  cachedSnapshot(uid) {
+    try {
+      const c = JSON.parse(localStorage.getItem(this._snapKey) || 'null');
+      return c && uid && c.uid === uid && c.snap.currency === this._displayCurrency() ? c.snap : null;
+    } catch { return null; }
+  },
+  _saveSnapshot(uid, snap) {
+    try {
+      if (!uid || snap.currency !== this._displayCurrency()) return;
+      const strip = w => ({ id: w.id, label: w.label, chain: w.chain });
+      localStorage.setItem(this._snapKey, JSON.stringify({ uid, snap: {
+        ...snap,
+        wallets: snap.wallets.map(strip),
+        items: snap.items.map(it => ({ ...it, wallet: strip(it.wallet) })),
+      } }));
+    } catch { /* quota / private mode — non-fatal */ }
+  },
+  /* A failed price lookup would drop a wallet's value to nothing: price it at
+     the last known rate instead, flagged stale. */
+  _fillFromLast(items, last) {
+    return items.map(it => {
+      if (it.fiat != null || it.amount == null) return it;
+      const old = last?.items.find(x => x.wallet.chain === it.wallet.chain && x.fiat != null && x.amount > 0);
+      if (!old) return it;
+      return { ...it, fiat: it.amount * (old.fiat / old.amount), stale: true,
+        change24h: it.change24h ?? old.change24h, sparkline: it.sparkline.length ? it.sparkline : old.sparkline };
+    });
+  },
+
   /* ---- secret detection: returns a human label if the input looks
      like a key/seed, else null. Used to refuse dangerous input. ---- */
   looksSecret(input) {
@@ -212,6 +246,11 @@ const CryptoBalances = {
     }
     return { charts: {}, rangeDays: days };
   },
+  /* last known charts for exactly this range, however old ({} if none) */
+  cachedRange(rangeKey) {
+    const cur = (localStorage.getItem('pf_currency') || 'CAD').toLowerCase();
+    return this._loadChartCache()[rangeKey + ':' + cur]?.data || {};
+  },
   async chartFor(rangeKey) {
     const range = this.RANGES.find(r => r.key === rangeKey) || this.RANGES[0];
     let cur = (localStorage.getItem('pf_currency') || 'CAD').toLowerCase();
@@ -251,14 +290,19 @@ const CryptoBalances = {
   async snapshot(wallets) {
     wallets = wallets || await CryptoStore.getAll();
     const fallbackCur = (localStorage.getItem('pf_currency') || 'CAD').toUpperCase();
-    if (!wallets.length) return { wallets: [], items: [], total: 0, currency: fallbackCur, anyMissing: false };
+    const uid = typeof userId === 'function' ? await userId().catch(() => null) : null;
+    if (!wallets.length) {
+      const none = { wallets: [], items: [], total: 0, currency: fallbackCur, anyMissing: false };
+      this._saveSnapshot(uid, none);
+      return none;
+    }
 
     let prices;
     try { prices = await this.prices(); }
     catch { prices = { currency: fallbackCur, map: {} }; }
 
     const cache = this._cacheGet();
-    const items = await Promise.all(wallets.map(async (w) => {
+    let items = await Promise.all(wallets.map(async (w) => {
       const p = prices.map[w.chain] || {};
       try {
         const amount = await this.walletAmount(w);
@@ -277,14 +321,17 @@ const CryptoBalances = {
       }
     }));
     this._cacheSet(cache);
+    if (prices.currency === fallbackCur) items = this._fillFromLast(items, this.cachedSnapshot(uid));
 
-    return {
+    const snap = {
       wallets, items,
       total: items.reduce((s, x) => s + (x.fiat || 0), 0),
       currency: prices.currency,
       anyMissing: items.some(x => x.fiat == null),
       anyStale: items.some(x => x.stale),
     };
+    this._saveSnapshot(uid, snap);
+    return snap;
   },
 };
 
@@ -387,6 +434,7 @@ const CryptoStore = {
   },
 
   async remove(id) {
+    try { localStorage.removeItem(CryptoBalances._snapKey); } catch (_) {}   /* don't flash a removed wallet */
     if (await this._detect() === 'local') {
       this._persistLocal(this._local().filter(w => w.id !== id));
       return;

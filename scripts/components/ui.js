@@ -259,12 +259,14 @@ function animateValue(el, endValue, formatter, duration = 550) {
   if (!el) return;
   const startValue = parseFloat(el.dataset.animFrom || '0');
   el.dataset.animFrom = String(endValue);
+  const run = el._animRun = (el._animRun || 0) + 1;   /* a newer value takes over */
   /* rAF doesn't fire in background tabs — set the final value directly */
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (document.hidden || reduced || Math.abs(endValue - startValue) < 0.01) { el.textContent = formatter(endValue); return; }
   const startTime = performance.now();
   const ease = t => 1 - Math.pow(1 - t, 3);
   function tick(now) {
+    if (el._animRun !== run) return;
     const t = Math.min((now - startTime) / duration, 1);
     el.textContent = formatter(startValue + (endValue - startValue) * ease(t));
     if (t < 1) requestAnimationFrame(tick);
