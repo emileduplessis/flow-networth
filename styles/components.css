@@ -511,33 +511,112 @@ body.addtx-open { overflow: hidden; }
 .link--sm:hover { color: var(--color-primary); text-decoration: none; }
 
 /* ============================================================
-   CRYPTO PAGE — portfolio hero, allocation bar, add-wallet.
-   (Wallet tiles reuse the .acct-tile design from dashboard.css.)
+   CRYPTO PAGE — its own dashboard: a tinted portfolio hero with a full-width
+   chart, a card per coin, and the wallets. --coin carries each coin's hue.
    ============================================================ */
-.crypto-page { display: flex; flex-direction: column; gap: 10px; }
-
-.crypto-hero { padding: 18px 20px; }
-.crypto-hero__label {
-  font-family: var(--font-display);
-  font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase;
-  color: var(--color-text-muted);
+.cx { --coin: #f7931a; display: flex; flex-direction: column; gap: 28px; }
+.cx-hero {
+  position: relative; border: 1px solid var(--color-border); overflow: hidden;
+  background:
+    radial-gradient(90% 120% at 0% 0%, color-mix(in srgb, var(--coin) 13%, transparent), transparent 60%),
+    var(--color-surface);
 }
-.crypto-hero__row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
-.crypto-hero__total { font-size: 2.1rem; font-weight: 700; letter-spacing: -0.02em; color: var(--color-text); }
-.crypto-hero__meta { font-size: 0.75rem; color: var(--color-text-muted); margin-top: 12px; }
-.crypto-hero__meta a { color: var(--color-text); text-decoration: underline; text-underline-offset: 2px; }
+.cx-hero__top { display: flex; justify-content: space-between; gap: 20px; padding: 26px 28px 0; }
+.cx-hero__label { font-size: 0.8125rem; color: var(--color-text-muted); }
+.cx-hero__total { font-size: clamp(2rem, 5vw, 3.5rem); font-weight: 600; line-height: 1.15; color: var(--color-text); overflow-wrap: anywhere; }
+.cx-hero__change { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 22px; margin-top: 4px; }
+.cx-hero__change .delta { font-size: 0.9375rem; }
+.cx-hero__diff { font-size: 0.8125rem; color: var(--color-text-muted); }
+.cx-hero__side { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; flex-shrink: 0; }
+.cx-hero__side .btn { display: inline-flex; align-items: center; gap: 6px; }
+.cx-status { font-size: 0.75rem; color: var(--color-text-muted); text-align: right; }
+.cx-link { padding: 0; background: none; border: 0; font: inherit; color: var(--color-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.cx-hero__controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 20px 28px 0; }
+.cx-hero__controls .seg-btn { padding: 7px 13px; }
+.cx-hero__chart { position: relative; height: 270px; margin-top: 8px; }
+.cx-hero__chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cx-hero__empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; font-size: 0.8125rem; color: var(--color-text-muted); }
+.cx-hero__empty[hidden] { display: none; }
+.cx-alloc { display: flex; gap: 2px; height: 5px; background: var(--color-border); }
+.cx-alloc span { min-width: 3px; }
+.cx-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); min-height: 72px; }
+.cx-fact { padding: 15px 28px; }
+.cx-fact + .cx-fact { border-left: 1px solid var(--color-border); }
+.cx-fact__k { font-size: 0.75rem; color: var(--color-text-muted); margin-bottom: 3px; }
+.cx-fact__v { font-size: 0.9375rem; font-weight: 600; color: var(--color-text); }
+.cx-note { margin: 0; padding: 10px 28px; border-top: 1px solid var(--color-border); font-size: 0.75rem; color: var(--color-text-muted); }
 
-.crypto-alloc { display: flex; height: 6px; gap: 2px; margin-top: 14px; overflow: hidden; }
-.crypto-alloc__seg { height: 100%; min-width: 3px; }
-.crypto-legend {
-  display: flex; flex-wrap: wrap; gap: 14px; margin-top: 9px;
-  font-family: var(--font-display); font-size: 0.72rem; color: var(--color-text-muted);
+.cx-title { margin: 0 0 12px; font-size: 1.125rem; font-weight: 600; color: var(--color-text); }
+.cx-title span { color: var(--color-text-muted); font-weight: 500; }
+.cx-badge {
+  display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%;
+  font-family: var(--font-display); font-size: 0.6875rem; font-weight: 700; color: var(--coin);
+  background: color-mix(in srgb, var(--coin) 15%, transparent);
 }
-.crypto-legend__item { display: inline-flex; align-items: center; gap: 6px; }
-.crypto-legend__dot { width: 8px; height: 8px; flex-shrink: 0; }
+.cx-coins { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; }
+.cx-coin { border: 1px solid var(--color-border); background: var(--color-surface); padding: 20px 22px; min-width: 0; }
+.cx-coin__head { display: flex; align-items: center; gap: 12px; }
+.cx-coin__name { flex: 1; min-width: 0; }
+.cx-coin__name h3 { margin: 0; font-size: 1rem; font-weight: 600; color: var(--color-text); }
+.cx-coin__name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; color: var(--color-text-muted); }
+.cx-coin__price { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.cx-coin__price b { font-family: var(--font-display); font-size: 1.125rem; font-weight: 600; letter-spacing: -0.03em; color: var(--color-text); }
+.cx-coin__price .delta { font-size: 0.8125rem; }
+.cx-coin__chart { height: 110px; margin: 16px 0; }
+.cx-coin__chart svg { display: block; width: 100%; height: 100%; }
+.cx-coin__stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 28px; margin: 0; }
+.cx-coin__stats > div { display: flex; justify-content: space-between; gap: 10px; font-size: 0.8125rem; }
+.cx-coin__stats dt { color: var(--color-text-muted); }
+.cx-coin__stats dd { margin: 0; font-weight: 600; color: var(--color-text); text-align: right; }
 
-.crypto-add { display: flex; flex-direction: column; gap: 8px; }
-.crypto-add__toggle { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+.cx-wallets { border: 1px solid var(--color-border); background: var(--color-surface); }
+.cx-wallet {
+  display: grid; grid-template-columns: 40px minmax(0, 1.2fr) minmax(0, 1fr) minmax(130px, auto) auto;
+  align-items: center; gap: 16px; padding: 14px 22px;
+}
+.cx-wallet + .cx-wallet { border-top: 1px solid var(--color-border); }
+.cx-wallet__name { font-size: 0.9375rem; font-weight: 600; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-wallet__sub { font-size: 0.75rem; color: var(--color-text-muted); }
+.cx-addr { padding: 0; background: none; border: 0; font-family: var(--font-display); font-size: 0.75rem; color: inherit; cursor: copy; }
+.cx-addr:hover { color: var(--color-text); text-decoration: underline; text-underline-offset: 2px; }
+.cx-wallet__share { display: flex; align-items: center; gap: 10px; font-size: 0.75rem; color: var(--color-text-muted); }
+.cx-wallet__share > span { flex: 1; max-width: 220px; height: 4px; background: var(--color-surface-2); }
+.cx-wallet__share i { display: block; height: 100%; background: var(--coin); }
+.cx-wallet__val { text-align: right; }
+.cx-wallet__val b { display: block; font-family: var(--font-display); font-size: 0.9375rem; font-weight: 600; letter-spacing: -0.03em; color: var(--color-text); }
+.cx-wallet__val > span { font-size: 0.75rem; color: var(--color-text-muted); }
+.cx-wallet__val em { font-style: normal; color: var(--color-expense); }
+.cx-wallet__actions { display: flex; gap: 2px; }
+.cx-wallet__actions button { display: grid; place-items: center; width: 32px; height: 32px; background: none; border: 0; color: var(--color-text-muted); cursor: pointer; }
+.cx-wallet__actions button:hover { color: var(--color-text); background: var(--color-surface-2); }
+.cx-wallet__actions [data-act="remove"]:hover { color: var(--color-expense); }
+.cx-empty { display: flex; flex-direction: column; gap: 4px; padding: 36px 24px; text-align: center; font-size: 0.8125rem; color: var(--color-text-muted); }
+.cx-empty b { font-size: 0.9375rem; color: var(--color-text); }
+.crypto-rename-input {
+  width: 100%; max-width: 200px; padding: 2px 6px; font: inherit; color: var(--color-text);
+  background: var(--color-surface-2); border: 1px solid var(--coin); outline: none;
+}
+@media (max-width: 700px) {
+  .cx { gap: 22px; }
+  .cx-hero__top { padding: 18px 16px 0; flex-direction: column; gap: 12px; }
+  .cx-hero__side { flex-direction: row; align-items: center; justify-content: space-between; }
+  .cx-hero__controls { padding: 14px 16px 0; }
+  .cx-hero__controls .seg-btn { padding: 8px 10px; letter-spacing: 0.06em; }
+  .cx-hero__chart { height: 210px; }
+  .cx-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cx-fact { padding: 12px 16px; }
+  .cx-fact:nth-child(odd) { border-left: 0; }
+  .cx-fact:nth-child(n + 3) { border-top: 1px solid var(--color-border); }
+  .cx-note { padding: 10px 16px; }
+  .cx-coin { padding: 16px; }
+  .cx-coin__stats { gap: 8px 18px; }
+  .cx-coin__stats > div { flex-direction: column; gap: 1px; }
+  .cx-coin__stats dd { text-align: left; }
+  .cx-wallet { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 4px 12px; padding: 14px 16px; }
+  .cx-wallet__share { display: none; }
+  .cx-wallet__actions { grid-column: 2 / -1; justify-content: flex-end; }
+}
+
 .crypto-add__panel { padding: 0; overflow: hidden; }
 .crypto-add__note {
   display: flex; gap: 10px; align-items: flex-start;

@@ -58,65 +58,92 @@
     <header class="topbar" id="topbar"></header>
 
     <main class="main-content">
-      <div class="crypto-page" id="cryptoPage">
+      <!-- The whole crypto side of things on one page. --coin (the largest
+           holding's colour) tints the hero; crypto.js sets it. -->
+      <div class="cx" id="cryptoPage">
 
-        <!-- Portfolio hero -->
-        <div class="card crypto-hero">
-          <div class="crypto-hero__label">Crypto portfolio · <span id="cryptoCurrency">CAD</span></div>
-          <div class="crypto-hero__row">
-            <div class="font-display crypto-hero__total" id="cryptoTotal"><span class="skeleton skeleton-num skeleton-num--lg"></span></div>
-            <span class="delta delta--flat" id="cryptoHeroChange" hidden></span>
-          </div>
-          <div class="crypto-alloc" id="cryptoAlloc" hidden></div>
-          <div class="crypto-legend" id="cryptoLegend" hidden></div>
-          <div class="crypto-hero__meta">
-            <span id="cryptoWalletCount"><span class="skeleton skeleton-num"></span></span> · read-only ·
-            <a href="#" id="cryptoRefresh">refresh</a>
-          </div>
-        </div>
-
-        <!-- Add wallet (collapsible) -->
-        <div class="crypto-add">
-          <button class="btn btn--ghost crypto-add__toggle" id="cwToggle" aria-expanded="false">
-            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
-            Add wallet
-          </button>
-          <div class="card crypto-add__panel" id="cwPanel" hidden>
-            <div class="crypto-add__note">
-              <span class="crypto-add__shield">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-              </span>
-              <div>
-                <strong style="color:var(--color-text);">Read-only.</strong> Paste your <strong style="color:var(--color-text);">public receive address</strong> only.
-                <strong style="color:var(--color-expense);">Never a seed phrase or private key.</strong>
-                Flow only looks up balances — it holds nothing and can never move your funds.
-              </div>
+        <section class="cx-hero" aria-label="Portfolio">
+          <div class="cx-hero__top">
+            <div>
+              <div class="cx-hero__label">Crypto portfolio</div>
+              <div class="cx-hero__total font-display" id="cryptoTotal"><span class="skeleton skeleton-num skeleton-num--lg"></span></div>
+              <div class="cx-hero__change" id="cryptoHeroChange"></div>
             </div>
-            <div class="crypto-add__form">
-              <div class="crypto-add__row">
-                <select id="cwChain" class="settings-select">
-                  <option value="btc">Bitcoin (BTC)</option>
-                  <option value="sol">Solana (SOL)</option>
-                </select>
-                <input id="cwLabel" class="form-control" type="text" placeholder="Label (optional)" maxlength="32" autocomplete="off" />
-              </div>
-              <input id="cwAddress" class="form-control" type="text" placeholder="Public address" autocomplete="off" spellcheck="false" />
-              <div id="cwError" style="display:none;font-size:.75rem;color:var(--color-expense);"></div>
-              <div id="cwBtcHint" style="display:none;font-size:.72rem;color:var(--color-text-muted);line-height:1.5;">
-                Exodus rotates BTC receive addresses, so one address may show only part of your balance. Add each address you've received to, to cover the full total.
-              </div>
-              <div>
-                <button id="cwAddBtn" class="btn btn--primary btn--sm">Add wallet</button>
-              </div>
+            <div class="cx-hero__side">
+              <button class="btn btn--primary btn--sm" id="cwToggle" aria-expanded="false" aria-controls="cwPanel">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                Add wallet
+              </button>
+              <div class="cx-status"><span id="cxStatus" role="status"></span> <button type="button" class="cx-link" id="cryptoRefresh">Refresh</button></div>
             </div>
           </div>
+          <div class="cx-hero__controls">
+            <div class="seg-toggle" id="cxRange" role="group" aria-label="Time range">
+              <button type="button" class="seg-btn" data-range="24h" aria-pressed="false">24H</button>
+              <button type="button" class="seg-btn" data-range="1w" aria-pressed="false">1W</button>
+              <button type="button" class="seg-btn" data-range="1m" aria-pressed="false">1M</button>
+              <button type="button" class="seg-btn" data-range="1y" aria-pressed="false">1Y</button>
+            </div>
+            <div class="seg-toggle" id="cxUnit" role="group" aria-label="Show values in">
+              <button type="button" class="seg-btn" data-unit="fiat" aria-pressed="false">CAD</button>
+              <button type="button" class="seg-btn" data-unit="btc" aria-pressed="false">BTC</button>
+              <button type="button" class="seg-btn" data-unit="sol" aria-pressed="false">SOL</button>
+            </div>
+          </div>
+          <div class="cx-hero__chart">
+            <canvas id="cxChart" role="img" aria-label="Portfolio value over time"></canvas>
+            <div class="cx-hero__empty" id="cxChartEmpty" hidden></div>
+          </div>
+          <div class="cx-alloc" id="cryptoAlloc" aria-hidden="true"></div>
+          <div class="cx-facts" id="cxFacts"></div>
+          <p class="cx-note">Past values show the coins you hold today at past prices, not your buys and sells.</p>
+        </section>
+
+        <div class="card crypto-add__panel" id="cwPanel" hidden>
+          <div class="crypto-add__note">
+            <span class="crypto-add__shield">
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </span>
+            <div>
+              <strong style="color:var(--color-text);">Read-only.</strong> Paste your <strong style="color:var(--color-text);">public receive address</strong> only.
+              <strong style="color:var(--color-expense);">Never a seed phrase or private key.</strong>
+              Flow only looks up balances — it holds nothing and can never move your funds.
+            </div>
+          </div>
+          <div class="crypto-add__form">
+            <div class="crypto-add__row">
+              <select id="cwChain" class="settings-select">
+                <option value="btc">Bitcoin (BTC)</option>
+                <option value="sol">Solana (SOL)</option>
+              </select>
+              <input id="cwLabel" class="form-control" type="text" placeholder="Label (optional)" maxlength="32" autocomplete="off" />
+            </div>
+            <input id="cwAddress" class="form-control" type="text" placeholder="Public address" autocomplete="off" spellcheck="false" />
+            <div id="cwError" style="display:none;font-size:.75rem;color:var(--color-expense);"></div>
+            <div id="cwBtcHint" style="display:none;font-size:.72rem;color:var(--color-text-muted);line-height:1.5;">
+              Exodus rotates BTC receive addresses, so one address may show only part of your balance. Add each address you've received to, to cover the full total.
+            </div>
+            <div>
+              <button id="cwAddBtn" class="btn btn--primary btn--sm">Add wallet</button>
+            </div>
+          </div>
         </div>
 
-        <!-- Wallet tiles -->
-        <div class="term-cells dash-tiles" id="cryptoList">
-          <div class="acct-tile crypto-acct-tile" aria-hidden="true"><div class="acct-tile__top"><span class="skeleton skeleton-avatar skeleton-avatar--sm"></span><div class="acct-tile__id" style="flex:1"><div class="skeleton skeleton-text" style="width:62%"></div><div class="skeleton skeleton-text" style="width:40%;margin-bottom:0"></div></div></div><div class="acct-tile__row2"><div class="skeleton skeleton-text" style="width:54%;height:20px;margin-bottom:0"></div></div></div>
-          <div class="acct-tile crypto-acct-tile" aria-hidden="true"><div class="acct-tile__top"><span class="skeleton skeleton-avatar skeleton-avatar--sm"></span><div class="acct-tile__id" style="flex:1"><div class="skeleton skeleton-text" style="width:48%"></div><div class="skeleton skeleton-text" style="width:44%;margin-bottom:0"></div></div></div><div class="acct-tile__row2"><div class="skeleton skeleton-text" style="width:46%;height:20px;margin-bottom:0"></div></div></div>
-        </div>
+        <section aria-labelledby="cxCoinsTitle">
+          <h2 class="cx-title" id="cxCoinsTitle">Coins</h2>
+          <div class="cx-coins" id="cxCoins">
+          <div class="cx-coin" aria-hidden="true"><div class="skeleton skeleton-text" style="width:45%"></div><div class="cx-coin__chart"></div><div class="skeleton skeleton-text" style="width:80%"></div></div>
+          <div class="cx-coin" aria-hidden="true"><div class="skeleton skeleton-text" style="width:45%"></div><div class="cx-coin__chart"></div><div class="skeleton skeleton-text" style="width:80%"></div></div>
+          </div>
+        </section>
+
+        <section aria-labelledby="cxWalletsTitle">
+          <h2 class="cx-title" id="cxWalletsTitle">Wallets <span id="cryptoWalletCount"></span></h2>
+          <div class="cx-wallets" id="cryptoList">
+          <div class="cx-wallet" aria-hidden="true"><span class="skeleton skeleton-avatar"></span><div class="cx-wallet__id"><div class="skeleton skeleton-text" style="width:50%"></div><div class="skeleton skeleton-text" style="width:30%;margin-bottom:0"></div></div></div>
+          <div class="cx-wallet" aria-hidden="true"><span class="skeleton skeleton-avatar"></span><div class="cx-wallet__id"><div class="skeleton skeleton-text" style="width:50%"></div><div class="skeleton skeleton-text" style="width:30%;margin-bottom:0"></div></div></div>
+          </div>
+        </section>
 
       </div>
     </main>
@@ -130,6 +157,7 @@
   <script src="../scripts/data/supabase.js"></script>
   <script src="../scripts/data/store.js"></script>
   <script src="../scripts/data/crypto.js"></script>
+  <script src="../scripts/components/charts.js"></script>
   <script src="../scripts/components/nav.js"></script>
   <script src="../scripts/components/ui.js"></script>
   <script src="../scripts/components/dialog.js"></script>

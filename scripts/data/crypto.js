@@ -276,8 +276,12 @@ const CryptoBalances = {
         const j = await fetchChart(cur).catch(() => { cur = 'usd'; return fetchChart('usd'); });
         const prices = (j.prices || []).map(p => p[1]).filter(Number.isFinite);
         const changePct = prices.length > 1 ? ((prices[prices.length - 1] - prices[0]) / prices[0]) * 100 : null;
-        out[c.id] = { spark: downsample(prices), changePct };
-      } catch { out[c.id] = { spark: [], changePct: null }; }
+        if (!prices.length) throw new Error('empty chart');
+        out[c.id] = { spark: downsample(prices), changePct, high: Math.max(...prices), low: Math.min(...prices) };
+      } catch {
+        /* keep the last good history for this coin rather than blanking it */
+        out[c.id] = hit?.data?.[c.id]?.spark?.length ? hit.data[c.id] : { spark: [], changePct: null };
+      }
     }));
     cache[cacheKey] = { ts: Date.now(), data: out };
     this._saveChartCache();
@@ -325,6 +329,7 @@ const CryptoBalances = {
 
     const snap = {
       wallets, items,
+      prices: Object.fromEntries(Object.entries(prices.map).map(([c, p]) => [c, { price: p.price, change24h: p.change24h }])),
       total: items.reduce((s, x) => s + (x.fiat || 0), 0),
       currency: prices.currency,
       anyMissing: items.some(x => x.fiat == null),

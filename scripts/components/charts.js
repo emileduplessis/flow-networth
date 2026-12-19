@@ -473,6 +473,132 @@ const Charts = {
     canvas.onmouseleave = () => { if (s.hoverIdx !== -1) { s.hoverIdx = -1; redraw(); } };
   },
 
+  clear(canvasId) {
+    const s = this._state[canvasId];
+    if (s) { this._clear(s); s._canvas.onmousemove = s._canvas.onmouseleave = null; }
+    delete this._state[canvasId];
+  },
+
+  /* ── AREA CHART ──────────────────────────────────────────────
+     One value over time, edge to edge, with its scale written inside the plot.
+     points: [{ label, tick, value, parts: [{ name, color, value }] }]. The
+     tooltip lists `parts` when there is more than one. `quiet` skips the
+     draw-in animation. */
+  drawAreaChart(canvasId, points, { color, format = v => this._fmt(v), quiet = false } = {}, _redraw) {
+    if (!_redraw) {
+      const r = this._setup(canvasId);
+      if (!r) return;
+      this._state[canvasId] = { type: 'area', data: points, hoverIdx: -1, animT: 1,
+        _ctx: r.ctx, _w: r.w, _h: r.h, _canvas: r.canvas };
+    }
+    const s = this._state[canvasId];
+    if (!s || points.length < 2) return;
+    const { ctx, w, h } = this._clear(s);
+    const redraw = () => this.drawAreaChart(canvasId, points, { color, format }, true);
+
+    const last = points.length - 1;
+    const vals = points.map(p => p.value);
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const span = (max - min) || Math.abs(max) * 0.02 || 1;
+    const top = 26, bottom = 30, right = 8;
+    const ch = h - top - bottom;
+    const toX = i => (i / last) * (w - right);
+    const toY = v => top + ch - ((v - min + span * 0.06) / (span * 1.12)) * ch;
+
+    ctx.save();
+    if (s.animT < 1) { ctx.beginPath(); ctx.rect(0, 0, w * s.animT, h); ctx.clip(); }
+    const trace = () => points.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](toX(i), toY(p.value)));
+    const grad = ctx.createLinearGradient(0, top, 0, top + ch);
+    grad.addColorStop(0, color + '40');
+    grad.addColorStop(1, color + '00');
+    ctx.beginPath(); trace();
+    ctx.lineTo(toX(last), h - bottom); ctx.lineTo(0, h - bottom); ctx.closePath();
+    ctx.fillStyle = grad; ctx.fill();
+    ctx.beginPath(); trace();
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.restore();
+
+    /* time axis */
+    ctx.font = '11px "Inter", sans-serif';
+    ctx.fillStyle = this._textColor();
+    ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'center';
+    const n = Math.max(2, Math.min(7, Math.floor(w / 110)));
+    let prev = '';
+    for (let k = 0; k < n; k++) {
+      const i = Math.round(((k + 0.5) / n) * last);
+      if (points[i].tick !== prev) ctx.fillText(points[i].tick, toX(i), h - 8);
+      prev = points[i].tick;
+    }
+
+    const hi = s.animT < 1 ? -1 : s.hoverIdx;
+    const dot = (x, y, r) => {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = color; ctx.fill();
+      ctx.strokeStyle = this._surface(); ctx.lineWidth = 2; ctx.stroke();
+    };
+    if (hi < 0 && s.animT >= 1) {
+      dot(toX(last), toY(vals[last]), 4);
+      /* name the high and low where they happen */
+      ctx.fillStyle = this._textLight();
+      [[max, -10], [min, 16]].forEach(([v, dy]) => {
+        const i = vals.indexOf(v), text = format(v), half = ctx.measureText(text).width / 2;
+        ctx.fillText(text, Math.max(half + 4, Math.min(toX(i), w - half - 4)), toY(v) + dy);
+      });
+    }
+    if (hi >= 0) {
+      const p = points[hi], x = toX(hi);
+      ctx.strokeStyle = this._mono(0.25); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h - bottom); ctx.stroke();
+      dot(x, toY(p.value), 5);
+      const rows = p.parts?.length > 1 ? p.parts : [];
+      ctx.font = 'bold 13px "Inter", sans-serif';
+      const bw = Math.max(ctx.measureText(format(p.value)).width + 24,
+        ...rows.map(r => ctx.measureText(format(r.value)).width + 76), 110);
+      const bh = 48 + rows.length * 18;
+      let bx = x + 14;
+      if (bx + bw > w - 4) bx = x - bw - 14;
+      bx = Math.max(4, bx);
+      const by = 6;
+      ctx.fillStyle = this._tooltipBg(); ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = this._tooltipBorder(); ctx.strokeRect(bx, by, bw, bh);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.font = '11px "Inter", sans-serif'; ctx.fillStyle = this._textLight();
+      ctx.fillText(p.label, bx + 12, by + 14);
+      ctx.font = 'bold 13px "Inter", sans-serif'; ctx.fillStyle = this._textStrong();
+      ctx.fillText(format(p.value), bx + 12, by + 32);
+      ctx.font = '11px "Inter", sans-serif';
+      rows.forEach((r, i) => {
+        const y = by + 53 + i * 18;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = r.color; ctx.fillRect(bx + 12, y - 4, 8, 8);
+        ctx.fillStyle = this._textLight(); ctx.fillText(r.name, bx + 26, y);
+        ctx.textAlign = 'right'; ctx.fillStyle = this._textStrong(); ctx.fillText(format(r.value), bx + bw - 12, y);
+      });
+    }
+
+    if (_redraw) return;
+    if (!quiet && !this._reducedMotion() && !document.hidden) {
+      s.animT = 0;
+      const t0 = performance.now();
+      const tick = now => {
+        if (this._state[canvasId] !== s) return;   /* superseded by a newer draw */
+        const t = Math.max(0, Math.min((now - t0) / 700, 1));
+        s.animT = t >= 1 ? 1 : 1 - Math.pow(1 - t, 3);
+        redraw();
+        if (t < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }
+    const canvas = s._canvas;
+    canvas.style.cursor = 'crosshair';
+    canvas.onmousemove = e => {
+      const i = Math.round(((e.clientX - canvas.getBoundingClientRect().left) / (w - right)) * last);
+      const idx = Math.max(0, Math.min(i, last));
+      if (s.hoverIdx !== idx) { s.hoverIdx = idx; redraw(); }
+    };
+    canvas.onmouseleave = () => { if (s.hoverIdx !== -1) { s.hoverIdx = -1; redraw(); } };
+  },
+
   /* ── DONUT CHART ─────────────────────────────────────────── */
   drawDonutChart(canvasId, slices, _redraw, centerLabel) {
     if (!_redraw) {

@@ -529,27 +529,6 @@ body.dash-dragging { user-select: none; }
   background: color-mix(in srgb, var(--chain, transparent) 14%, transparent);
   font-size: 0.6rem;
 }
-/* edit/remove controls on the Crypto page tiles (not on the dashboard) */
-.crypto-tile__actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; background: var(--color-surface); padding: 1px; }
-.crypto-tile__edit,
-.crypto-tile__del {
-  display: inline-flex; align-items: center; justify-content: center;
-  background: none; border: none; cursor: pointer;
-  color: var(--color-text-light); padding: 4px; line-height: 1;
-  opacity: 0.55; transition: opacity var(--transition), color var(--transition);
-}
-.crypto-tile__del { font-size: 0.85rem; }
-.crypto-tile__edit:hover { opacity: 1; color: var(--color-text); }
-.crypto-tile__del:hover { opacity: 1; color: var(--color-expense); }
-.crypto-rename-input {
-  font-family: var(--font-body);
-  font-size: 0.8125rem; font-weight: 500;
-  color: var(--color-text);
-  background: var(--color-surface-2);
-  border: 1px solid var(--chain, var(--color-border));
-  padding: 2px 6px; width: 100%; max-width: 150px; outline: none;
-}
-
 /* ============================================================
    CRYPTO — holdings section (per-wallet tiles + net worth)
    ============================================================ */
@@ -1121,15 +1100,23 @@ button.cf-cat .cf-cat__icon { color: var(--color-text-muted); }
   .cf-cats { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 }
 /* Wide: categories sit right of the chart. Both panels share one fixed height,
-   so they always line up; an expanded category list scrolls inside its panel. */
+   so they always line up; a long category list scrolls inside its panel. */
 @media (min-width: 1200px) {
-  .cf-main { grid-template-columns: minmax(0, 1fr) 350px; grid-template-rows: 610px; }
+  .cf-main { grid-template-columns: minmax(0, 1fr) 350px; grid-template-rows: 480px; }
   .cf-panel { display: flex; flex-direction: column; min-height: 0; }
   .cf-chart { flex: 1; height: auto; min-height: 0; }
   .cf-chart canvas { position: absolute; inset: 0; }
   .cf-cats, .cf-cats--few, .cf-cats--empty { display: flex; flex-direction: column; align-items: stretch; gap: 16px; flex: 1; min-height: 0; }
-  .cf-cats__donut { flex: 0 0 150px; height: 150px; }
+  .cf-cats__donut { flex: 0 0 180px; height: 180px; }
   .cf-cats__list { flex: 1; min-height: 0; overflow-y: auto; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: start; scrollbar-width: thin; }
   .cf-cat { padding: 4px 0; }
   .cf-cat__amt { min-width: 76px; }
+}
+/* Wider still: a large donut beside the list, so the row can be shorter */
+@media (min-width: 1360px) {
+  .cf-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 430px; }
+  .cf-cats, .cf-cats--few { flex-direction: row; align-items: center; gap: 20px; }
+  .cf-cats__donut { flex: 0 0 clamp(230px, 17vw, 290px); height: clamp(230px, 17vw, 290px); }
+  .cf-cats__list { max-height: 100%; }
+  .cf-cat__amt { min-width: 62px; }
 }
