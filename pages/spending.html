@@ -60,12 +60,6 @@
 
     <main class="main-content">
 
-      <!-- Spending / Income toggle -->
-      <div class="seg-toggle" id="modeToggle" role="tablist" aria-label="View">
-        <button type="button" class="seg-btn active" id="modeExpense" data-mode="expense" role="tab" aria-selected="true">Spending</button>
-        <button type="button" class="seg-btn" id="modeIncome" data-mode="income" role="tab" aria-selected="false">Income</button>
-      </div>
-
       <!-- Period picker -->
       <div class="spending-period-bar">
         <div class="period-controls">
@@ -85,85 +79,71 @@
             </button>
           </div>
         </div>
-        <div class="spending-summary-chips">
-          <span class="hero-stat-chip">
-            <span class="hero-stat-chip__label">Spent</span>
-            <span class="hero-stat-chip__value" id="spendTotal" style="color:var(--color-expense)"><span class="skeleton skeleton-num"></span></span>
-          </span>
-          <span class="hero-stat-chip__sep">·</span>
-          <span class="hero-stat-chip">
-            <span class="hero-stat-chip__label">Income</span>
-            <span class="hero-stat-chip__value" id="spendIncome" style="color:var(--color-income)"><span class="skeleton skeleton-num"></span></span>
-          </span>
-          <span class="hero-stat-chip__sep">·</span>
-          <span class="hero-stat-chip">
-            <span class="hero-stat-chip__label">Net</span>
-            <span class="hero-stat-chip__value" id="spendNet"><span class="skeleton skeleton-num"></span></span>
-          </span>
-        </div>
       </div>
 
-      <div class="cf-cats">
-      <!-- Category breakdown: donut + ranked list in one panel -->
-      <section class="card chart-card cat-overview">
-        <div class="card-header">
-          <h2 class="card-title" id="catTitle">Spending by Category</h2>
-        </div>
-        <div class="cat-overview__body">
-          <div class="chart-container chart-container--donut cat-overview__donut">
-            <canvas id="categoryCanvas" role="img" aria-label="Category breakdown donut chart"></canvas>
-            <div class="chart-skeleton chart-skeleton--donut" id="spendCatSkeleton"></div>
-            <!-- hidden until renderSpending() knows there really is no data -->
-            <div class="chart-empty" id="categoryChartEmpty" hidden><span>No data this period.</span></div>
+      <!-- Income vs spending over the period: the page's main view -->
+      <section class="card chart-card" aria-label="Income and spending">
+        <div class="cf-head">
+          <div class="cf-stat">
+            <div class="cf-stat__label"><span class="cf-key cf-key--income" aria-hidden="true"></span>Income</div>
+            <div class="cf-stat__value font-display" id="spendIncome"><span class="skeleton skeleton-num"></span></div>
+            <div class="cf-stat__sub" id="spendIncomeSub">&nbsp;</div>
           </div>
-          <div id="spendingBreakdown" class="spending-breakdown cat-overview__list">
-            <div class="spending-item" aria-hidden="true"><div class="spending-item__icon"><span class="skeleton skeleton-avatar skeleton-avatar--sm" style="width:18px;height:18px"></span></div><div class="spending-item__info"><div class="skeleton skeleton-text" style="width:64%"></div><div class="spending-item__bar-wrap"><span class="skeleton" style="display:block;height:6px;width:88%"></span></div></div><div class="spending-item__meta"><span class="skeleton skeleton-text" style="width:62px;margin-bottom:0"></span></div></div>
-            <div class="spending-item" aria-hidden="true"><div class="spending-item__icon"><span class="skeleton skeleton-avatar skeleton-avatar--sm" style="width:18px;height:18px"></span></div><div class="spending-item__info"><div class="skeleton skeleton-text" style="width:52%"></div><div class="spending-item__bar-wrap"><span class="skeleton" style="display:block;height:6px;width:62%"></span></div></div><div class="spending-item__meta"><span class="skeleton skeleton-text" style="width:62px;margin-bottom:0"></span></div></div>
-            <div class="spending-item" aria-hidden="true"><div class="spending-item__icon"><span class="skeleton skeleton-avatar skeleton-avatar--sm" style="width:18px;height:18px"></span></div><div class="spending-item__info"><div class="skeleton skeleton-text" style="width:58%"></div><div class="spending-item__bar-wrap"><span class="skeleton" style="display:block;height:6px;width:44%"></span></div></div><div class="spending-item__meta"><span class="skeleton skeleton-text" style="width:62px;margin-bottom:0"></span></div></div>
-            <div class="spending-item" aria-hidden="true"><div class="spending-item__icon"><span class="skeleton skeleton-avatar skeleton-avatar--sm" style="width:18px;height:18px"></span></div><div class="spending-item__info"><div class="skeleton skeleton-text" style="width:46%"></div><div class="spending-item__bar-wrap"><span class="skeleton" style="display:block;height:6px;width:30%"></span></div></div><div class="spending-item__meta"><span class="skeleton skeleton-text" style="width:62px;margin-bottom:0"></span></div></div>
+          <div class="cf-stat">
+            <div class="cf-stat__label"><span class="cf-key cf-key--expense" aria-hidden="true"></span>Spending</div>
+            <div class="cf-stat__value font-display" id="spendTotal"><span class="skeleton skeleton-num"></span></div>
+            <div class="cf-stat__sub" id="spendTotalSub">&nbsp;</div>
           </div>
-        </div>
-      </section>
-      <!-- Desktop only: income gets its own panel beside spending (spending.js
-           renders both when the screen is wide; phones keep the toggle) -->
-      <section class="card chart-card cat-overview cf-desktop-only" id="incomeCard">
-        <div class="card-header">
-          <h2 class="card-title">Income by Category</h2>
-        </div>
-        <div class="cat-overview__body">
-          <div class="chart-container chart-container--donut cat-overview__donut">
-            <canvas id="categoryCanvasIncome" role="img" aria-label="Income by category donut chart"></canvas>
-            <div class="chart-skeleton chart-skeleton--donut" id="incomeCatSkeleton"></div>
-            <div class="chart-empty" id="categoryChartEmptyIncome" hidden><span>No income this period.</span></div>
+          <div class="cf-stat">
+            <div class="cf-stat__label">Net</div>
+            <div class="cf-stat__value font-display" id="spendNet"><span class="skeleton skeleton-num"></span></div>
+            <div class="cf-stat__sub" id="spendNetSub">&nbsp;</div>
           </div>
-          <div id="incomeBreakdown" class="spending-breakdown cat-overview__list">
-            <div class="spending-item" aria-hidden="true"><div class="spending-item__icon"><span class="skeleton skeleton-avatar skeleton-avatar--sm" style="width:18px;height:18px"></span></div><div class="spending-item__info"><div class="skeleton skeleton-text" style="width:58%"></div><div class="spending-item__bar-wrap"><span class="skeleton" style="display:block;height:6px;width:60%"></span></div></div><div class="spending-item__meta"><span class="skeleton skeleton-text" style="width:62px;margin-bottom:0"></span></div></div>
-            <div class="spending-item" aria-hidden="true"><div class="spending-item__icon"><span class="skeleton skeleton-avatar skeleton-avatar--sm" style="width:18px;height:18px"></span></div><div class="spending-item__info"><div class="skeleton skeleton-text" style="width:58%"></div><div class="spending-item__bar-wrap"><span class="skeleton" style="display:block;height:6px;width:60%"></span></div></div><div class="spending-item__meta"><span class="skeleton skeleton-text" style="width:62px;margin-bottom:0"></span></div></div>
+          <div class="seg-toggle cf-view" id="viewToggle" role="group" aria-label="Chart view">
+            <button type="button" class="seg-btn active" data-view="total" aria-pressed="true">Running total</button>
+            <button type="button" class="seg-btn" data-view="each" id="viewEach" aria-pressed="false">By day</button>
           </div>
         </div>
-      </section>
-      </div>
-
-      <!-- Monthly trend -->
-      <section class="card chart-card chart-card--full">
-        <div class="card-header">
-          <h2 class="card-title" id="trendTitle">Spending Trend</h2>
-          <span class="card-title-sub" id="trendRangeLabel"></span>
-        </div>
-        <div class="chart-container">
-          <canvas id="trendCanvas" role="img" aria-label="Monthly trend bar chart"></canvas>
-          <div class="chart-skeleton" id="spendTrendSkeleton">
-            <div class="chart-skeleton__bar" style="height:55%"></div>
-            <div class="chart-skeleton__bar" style="height:80%"></div>
-            <div class="chart-skeleton__bar" style="height:45%"></div>
-            <div class="chart-skeleton__bar" style="height:70%"></div>
-            <div class="chart-skeleton__bar" style="height:60%"></div>
+        <div class="chart-container cf-chart">
+          <canvas id="flowCanvas" role="img" aria-label="Income and spending over the period"></canvas>
+          <div class="chart-skeleton" id="flowSkeleton">
+            <div class="chart-skeleton__bar" style="height:30%"></div>
+            <div class="chart-skeleton__bar" style="height:42%"></div>
+            <div class="chart-skeleton__bar" style="height:50%"></div>
+            <div class="chart-skeleton__bar" style="height:64%"></div>
+            <div class="chart-skeleton__bar" style="height:72%"></div>
             <div class="chart-skeleton__bar" style="height:85%"></div>
           </div>
-          <div class="chart-empty" id="trendChartEmpty" hidden><span>No data yet.</span></div>
+          <!-- hidden until renderSpending() knows there really is no data -->
+          <div class="chart-empty" id="flowEmpty" hidden><span>No income or spending this period.</span></div>
         </div>
       </section>
 
+      <!-- One category panel; the toggle swaps spending and income in place, so
+           its shape never depends on how many categories each side has -->
+      <section class="card chart-card">
+        <div class="card-header">
+          <h2 class="card-title" id="catTitle">Categories</h2>
+          <div class="seg-toggle cf-view" id="modeToggle" role="group" aria-label="Categories shown">
+            <button type="button" class="seg-btn active" data-mode="expense" aria-pressed="true">Spending</button>
+            <button type="button" class="seg-btn" data-mode="income" aria-pressed="false">Income</button>
+          </div>
+        </div>
+        <div class="cf-cats" id="catBody">
+          <div class="cf-cats__donut">
+            <canvas id="categoryCanvas" role="img" aria-label="Share of each category"></canvas>
+            <div class="chart-skeleton chart-skeleton--donut" id="spendCatSkeleton"></div>
+          </div>
+            <div class="cf-cats__list" id="spendingBreakdown">
+              <div class="cf-cat" aria-hidden="true"><span class="skeleton" style="width:18px;height:18px"></span><span class="skeleton skeleton-text" style="width:70%;margin:0"></span></div>
+              <div class="cf-cat" aria-hidden="true"><span class="skeleton" style="width:18px;height:18px"></span><span class="skeleton skeleton-text" style="width:70%;margin:0"></span></div>
+              <div class="cf-cat" aria-hidden="true"><span class="skeleton" style="width:18px;height:18px"></span><span class="skeleton skeleton-text" style="width:70%;margin:0"></span></div>
+              <div class="cf-cat" aria-hidden="true"><span class="skeleton" style="width:18px;height:18px"></span><span class="skeleton skeleton-text" style="width:70%;margin:0"></span></div>
+              <div class="cf-cat" aria-hidden="true"><span class="skeleton" style="width:18px;height:18px"></span><span class="skeleton skeleton-text" style="width:70%;margin:0"></span></div>
+              <div class="cf-cat" aria-hidden="true"><span class="skeleton" style="width:18px;height:18px"></span><span class="skeleton skeleton-text" style="width:70%;margin:0"></span></div>
+            </div>
+        </div>
+      </section>
 
     </main>
   </div>

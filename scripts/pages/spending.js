@@ -1,21 +1,31 @@
 /* ============================================================
-   spending.js — Spending / Income analysis (toggle between the two;
-   desktop shows both side by side)
+   spending.js — Cash Flow page
+   One income-vs-spending line chart, and one category panel (small donut +
+   list) that switches between spending and income.
    Pages through Week / Month / Year / All-time ranges via PeriodEngine.
    ============================================================ */
 
 const RANGE_KEY = 'pf_spend_range';
+const VIEW_KEY  = 'pf_flow_view';
 
 let period = { mode: 'month', offset: 0 };   /* mode ∈ week|month|year|all */
-let mode   = 'expense';                       /* 'expense' (Spending) | 'income' (Income) */
+let mode   = 'expense';                       /* category panel: 'expense' | 'income' */
+let view   = 'total';                         /* chart: 'total' (running) | 'each' (per day/month) */
+let showAllCats = false;
+let _data = null;                             /* latest { allTx, rangeTx, from, to } */
+let _loadSeq = 0, _catSeq = 0;                /* drop async renders a newer one replaced */
 
-/* Desktop shows Spending and Income side by side (two category panels + one
-   income-vs-spending trend); narrower screens keep the toggle and show one. */
-const COMBINED = window.matchMedia('(min-width: 1100px)');
+/* Category hues, in a fixed order checked for colour-blind separation between
+   neighbours. Past these, categories share one neutral slice. */
+const CAT_COLORS = {
+  dark:  ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef'],
+  light: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2'],
+};
 
 try {
   const saved = localStorage.getItem(RANGE_KEY);
   if (saved && PeriodEngine.MODES.includes(saved)) period.mode = saved;
+  if (localStorage.getItem(VIEW_KEY) === 'each') view = 'each';
 } catch (_) {}
 
 function setText(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
@@ -41,131 +51,134 @@ function syncRangeControls(rangeLabel) {
   if (next) next.disabled = !PeriodEngine.canNext(period.mode, period.offset);
 }
 
-/* One category panel: donut + ranked list for `kind` ('expense' | 'income'). */
-async function renderCategoryPanel(kind, rangeTx, from, to, ids) {
-  const isIncome = kind === 'income';
-  const byCategory = SummaryEngine.getByCategory(rangeTx, kind);
-  const catEmpty = document.getElementById(ids.empty);
-  const breakdownEl = document.getElementById(ids.list);
-  const amtColor = isIncome ? 'var(--color-income)' : 'var(--color-expense)';
-
-  if (catEmpty) catEmpty.querySelector('span').textContent = isIncome ? 'No income this period.' : 'No expenses this period.';
-
-  if (!byCategory.length) {
-    /* Clear the donut so last period's slices don't show behind the empty state */
-    clearCanvas(ids.canvas);
-    catEmpty?.removeAttribute('hidden');
-    if (breakdownEl) breakdownEl.innerHTML = `<div class="empty-state">No ${isIncome ? 'income' : 'expenses'} this period.</div>`;
-    return;
-  }
-
-  catEmpty?.setAttribute('hidden', '');
-  const catObjects = await Promise.all(byCategory.map(b => CategoryStore.getById(b.categoryId)));
-  const slices = byCategory.map((b, i) => ({
-    label: escapeHTML(catObjects[i]?.name) || 'Other',
-    value: b.total,
-    cat:   catObjects[i],
-    catId: b.categoryId,
-  }));
-
-  Charts.drawDonutChart(ids.canvas, slices, false, isIncome ? 'Total earned' : 'Total spent');
-
-  const total = slices.reduce((s, sl) => s + sl.value, 0);
-  if (!breakdownEl) return;
-  breakdownEl.innerHTML = slices.map((sl, i) => {
-    const pct = total > 0 ? Math.round((sl.value / total) * 100) : 0;
-    return `
-      <div class="spending-item" data-cat="${sl.catId || ''}" role="link" tabindex="0" title="View these transactions" style="cursor:pointer;">
-        <div class="spending-item__icon">${categoryIconHTML(sl.cat, 18)}</div>
-        <div class="spending-item__info">
-          <div class="spending-item__name">${sl.label}</div>
-          <div class="spending-item__bar-wrap">
-            <div class="spending-item__bar" style="width:${pct}%;background:${Charts.COLORS[i % Charts.COLORS.length]}"></div>
-          </div>
-        </div>
-        <div class="spending-item__meta">
-          <div class="spending-item__amount" style="color:${amtColor}">${formatCurrency(sl.value)}</div>
-          <div class="spending-item__pct">${pct}%</div>
-        </div>
-      </div>`;
-  }).join('');
-
-  /* drill-down: a category row jumps to the Transactions list, pre-filtered
-     to that category + type over the same period */
-  breakdownEl.querySelectorAll('.spending-item[data-cat]').forEach(row => {
-    const go = () => {
-      const params = new URLSearchParams({ type: kind });
-      if (row.dataset.cat) params.set('category', row.dataset.cat);
-      if (from) params.set('from', from);
-      if (to)   params.set('to', to);
-      window.location.href = `/transactions?${params.toString()}`;
-    };
-    row.addEventListener('click', go);
-    row.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
-    });
+function setPressed(groupId, attr, value) {
+  document.querySelectorAll(`#${groupId} .seg-btn`).forEach(b => {
+    const on = b.dataset[attr] === value;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
   });
 }
 
-async function renderSpending() {
-  const combined = COMBINED.matches;
-  const shown = combined ? 'expense' : mode;   /* what the main panel shows */
-  const isIncome = shown === 'income';
+function hideSkeletons() {
+  ['spendCatSkeleton', 'flowSkeleton'].forEach(id => document.getElementById(id)?.setAttribute('hidden', ''));
+}
 
-  /* Panel titles reflect the active mode (topbar stays "Cash Flow") */
-  setText('catTitle',   isIncome ? 'Income by Category' : 'Spending by Category');
-  setText('trendTitle', combined ? 'Income vs Spending' : isIncome ? 'Income Trend' : 'Spending Trend');
-
-  const allTx = await TransactionStore.getAll();
-  const { from, to, label } = PeriodEngine.range(period.mode, period.offset, allTx);
-  syncRangeControls(label);
-  setText('trendRangeLabel', label);
-
-  const rangeTx = PeriodEngine.filter(allTx, from, to);
-
-  /* The data is in — retire the first-paint chart placeholders (spending.html).
-     From here on the real charts, or their "no data" overlays, take over. */
-  ['spendCatSkeleton', 'incomeCatSkeleton', 'spendTrendSkeleton'].forEach(id =>
-    document.getElementById(id)?.setAttribute('hidden', ''));
-
-  const totals = SummaryEngine.getTotals(rangeTx);
-  const net = totals.income - totals.expense;
-
-  setText('spendTotal',  formatCurrency(totals.expense));
-  setText('spendIncome', formatCurrency(totals.income));
-  setText('spendNet',    (net >= 0 ? '+' : '') + formatCurrency(net));
+/* Headline figures above the chart; they double as its legend. */
+function renderStats() {
+  const { rangeTx, from, to } = _data;
+  const { income, expense } = SummaryEngine.getTotals(rangeTx);
+  const net = income - expense;
+  setText('spendIncome', formatCurrency(income));
+  setText('spendTotal',  formatCurrency(expense));
+  setText('spendNet',    (net > 0 ? '+' : '') + formatCurrency(net));
   const netEl = document.getElementById('spendNet');
   if (netEl) netEl.style.color = net >= 0 ? 'var(--color-income)' : 'var(--color-expense)';
 
-  await renderCategoryPanel(shown, rangeTx, from, to,
-    { canvas: 'categoryCanvas', empty: 'categoryChartEmpty', list: 'spendingBreakdown' });
-  if (combined) {
-    await renderCategoryPanel('income', rangeTx, from, to,
-      { canvas: 'categoryCanvasIncome', empty: 'categoryChartEmptyIncome', list: 'incomeBreakdown' });
+  const today = PeriodEngine._ymd(new Date());
+  const end   = to < today ? to : today;
+  const days  = Math.max(1, Math.round((new Date(end + 'T00:00:00') - new Date(from + 'T00:00:00')) / 86400000) + 1);
+  const count = rangeTx.filter(t => t.type === 'income').length;
+  setText('spendIncomeSub', `${count} payment${count === 1 ? '' : 's'}`);
+  setText('spendTotalSub',  `${formatCurrency(expense / days)} a day`);
+  setText('spendNetSub',
+    net < 0      ? 'Spent more than earned'
+    : income > 0 ? `Kept ${Math.round((net / income) * 100)}% of income`
+    : '—');
+}
+
+function renderFlow() {
+  const series = cumulative => PeriodEngine.flowSeries(period.mode, period.offset, _data.allTx, cumulative);
+  const each = series(false);
+  setText('viewEach', each.unit === 'month' ? 'By month' : 'By day');
+  setPressed('viewToggle', 'view', view);
+
+  const { income, expense } = SummaryEngine.getTotals(_data.rangeTx);
+  const empty = document.getElementById('flowEmpty');
+  if (!income && !expense) {
+    clearCanvas('flowCanvas');
+    empty?.removeAttribute('hidden');
+    return;
+  }
+  empty?.setAttribute('hidden', '');
+  document.getElementById('flowCanvas')?.setAttribute('aria-label',
+    `Income ${formatCurrency(income)} and spending ${formatCurrency(expense)}, ${document.getElementById('periodLabel')?.textContent || ''}`);
+  const total = view === 'total';
+  Charts.drawFlowChart('flowCanvas', total ? series(true) : each, { shade: total });
+}
+
+/* Category panel: the top categories get a hue and a row, the rest fold into
+   one neutral slice behind a "show more" button. */
+async function renderCategories() {
+  const seq = ++_catSeq;
+  const { rangeTx, from, to } = _data;
+  const kind = mode, isIncome = kind === 'income';
+  setPressed('modeToggle', 'mode', mode);
+
+  const byCategory = SummaryEngine.getByCategory(rangeTx, kind);
+  const cats = await Promise.all(byCategory.map(b => CategoryStore.getById(b.categoryId)));
+  if (seq !== _catSeq) return;
+
+  const list = document.getElementById('spendingBreakdown');
+  const body = document.getElementById('catBody');
+  body.classList.toggle('cf-cats--empty', !byCategory.length);
+  body.classList.toggle('cf-cats--few', byCategory.length > 0 && byCategory.length <= 4);   /* one column */
+  if (!byCategory.length) {
+    clearCanvas('categoryCanvas');
+    list.innerHTML = `<div class="empty-state">No ${isIncome ? 'income' : 'spending'} this period.</div>`;
+    return;
   }
 
-  /* Trend bar chart — buckets within the selected range. Desktop draws both
-     series together; otherwise just the active one. */
-  const buckets = PeriodEngine.buckets(period.mode, period.offset, allTx);
-  const trendEmpty = document.getElementById('trendChartEmpty');
-  if (trendEmpty) trendEmpty.querySelector('span').textContent =
-    combined ? 'No data yet.' : isIncome ? 'No income data yet.' : 'No expense data yet.';
-  const hasData = buckets.some(b => combined
-    ? (b.income > 0 || b.expense > 0)
-    : (isIncome ? b.income : b.expense) > 0);
-  if (hasData) {
-    trendEmpty?.setAttribute('hidden', '');
-    const bars = buckets.map(b => ({
-      label: b.label,
-      income:  combined || isIncome  ? b.income  : 0,
-      expense: combined || !isIncome ? b.expense : 0,
-      highlight: b.highlight,
-    }));
-    Charts.drawBarChart('trendCanvas', bars);
-  } else {
-    clearCanvas('trendCanvas');
-    trendEmpty?.removeAttribute('hidden');
-  }
+  const hues  = CAT_COLORS[document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'];
+  const gray  = Charts._textColor();
+  const total = byCategory.reduce((sum, b) => sum + b.total, 0);
+  const rows  = byCategory.map((b, i) => ({
+    id: b.categoryId, cat: cats[i], value: b.total,
+    label: cats[i]?.name || 'Uncategorized',
+    color: hues[i] || gray,
+  }));
+  const top = rows.slice(0, hues.length), rest = rows.slice(hues.length);
+  const restTotal = rest.reduce((sum, r) => sum + r.value, 0);
+  Charts.drawDonutChart('categoryCanvas',
+    rest.length ? [...top, { label: `${rest.length} more`, value: restTotal, color: gray }] : top,
+    false, isIncome ? 'Earned' : 'Spent');
+
+  /* each row opens Transactions filtered to that category, type and period */
+  list.innerHTML = (showAllCats ? rows : top).map(r => {
+    const pct = (r.value / total) * 100;
+    const q = new URLSearchParams({ type: kind });
+    if (r.id) q.set('category', r.id);
+    q.set('from', from);
+    q.set('to', to);
+    return `
+      <a class="cf-cat" href="/transactions?${escapeHTML(q.toString())}" title="View these transactions">
+        <span class="cf-cat__icon">${categoryIconHTML(r.cat, 18)}</span>
+        <span class="cf-cat__name">${escapeHTML(r.label)}</span>
+        <span class="cf-cat__pct">${pct < 1 ? '&lt;1' : Math.round(pct)}%</span>
+        <span class="cf-cat__amt font-display">${formatCurrency(r.value)}</span>
+        <span class="cf-cat__bar"><span style="width:${pct}%;background:${r.color}"></span></span>
+      </a>`;
+  }).join('') + (rest.length ? `
+      <button type="button" class="cf-cat" id="catMore" aria-expanded="${showAllCats}">
+        <span class="cf-cat__icon" aria-hidden="true">${showAllCats ? '−' : '+'}</span>
+        <span class="cf-cat__name">${showAllCats ? 'Show fewer' : `Show ${rest.length} more`}</span>
+        ${showAllCats ? '' : `
+        <span class="cf-cat__pct">${Math.round((restTotal / total) * 100)}%</span>
+        <span class="cf-cat__amt font-display">${formatCurrency(restTotal)}</span>
+        <span class="cf-cat__bar"><span style="width:${(restTotal / total) * 100}%;background:${gray}"></span></span>`}
+      </button>` : '');
+}
+
+async function renderSpending() {
+  const seq = ++_loadSeq;
+  const allTx = await TransactionStore.getAll();
+  if (seq !== _loadSeq) return;
+  const { from, to, label } = PeriodEngine.range(period.mode, period.offset, allTx);
+  _data = { allTx, from, to, rangeTx: PeriodEngine.filter(allTx, from, to) };
+  syncRangeControls(label);
+  hideSkeletons();   /* the data is in — real charts or empty states take over */
+  renderStats();
+  renderFlow();
+  await renderCategories();
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -178,25 +191,47 @@ document.addEventListener('DOMContentLoaded', async () => {
     console.error('Spending page error:', err);
     showErrorState('spendingBreakdown', "Couldn't load your cash flow. " + (err.message || ''), () => location.reload());
     ['spendTotal', 'spendIncome', 'spendNet'].forEach(id => setText(id, '—'));
-    ['spendCatSkeleton', 'incomeCatSkeleton', 'spendTrendSkeleton'].forEach(id =>
-      document.getElementById(id)?.setAttribute('hidden', ''));
+    hideSkeletons();
   }
 
-  /* crossing the desktop breakpoint switches between one and two panels */
-  COMBINED.addEventListener('change', () => renderSpending().catch(console.error));
+  /* canvases are sized once per draw, so redraw when the width changes (height
+     alone changes as a phone's address bar hides) */
+  let width = window.innerWidth, timer;
+  window.addEventListener('resize', () => {
+    if (window.innerWidth === width) return;
+    width = window.innerWidth;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!_data) return;
+      renderFlow();
+      renderCategories().catch(console.error);
+    }, 150);
+  });
 
-  /* Spending / Income toggle (phones and narrow windows) */
+  /* Running total / By day */
+  document.querySelectorAll('#viewToggle .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!_data || btn.dataset.view === view) return;
+      view = btn.dataset.view;
+      try { localStorage.setItem(VIEW_KEY, view); } catch (_) {}
+      renderFlow();
+    });
+  });
+
+  /* Category panel: Spending / Income, and show all */
   document.querySelectorAll('#modeToggle .seg-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (btn.dataset.mode === mode) return;
+      if (!_data || btn.dataset.mode === mode) return;
       mode = btn.dataset.mode;
-      document.querySelectorAll('#modeToggle .seg-btn').forEach(b => {
-        const on = b === btn;
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-selected', on ? 'true' : 'false');
-      });
-      renderSpending().catch(console.error);
+      showAllCats = false;
+      renderCategories().catch(console.error);
     });
+  });
+  document.getElementById('spendingBreakdown')?.addEventListener('click', async e => {
+    if (!e.target.closest('#catMore')) return;
+    showAllCats = !showAllCats;
+    await renderCategories().catch(console.error);
+    document.getElementById('catMore')?.focus({ preventScroll: true });   /* the list was rebuilt */
   });
 
   /* Range toggle (Week / Month / Year / All) — reset to the current period */

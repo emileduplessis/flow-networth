@@ -328,6 +328,59 @@ const PeriodEngine = {
     }
     return weeks;
   },
+
+  /* Income and spending as two lines across a period.
+     `cumulative` gives running totals (the last point equals the period's
+     totals); otherwise each point is one day or month on its own.
+     Returns { unit: 'day'|'month', slots, ticks: [{ i, label }], points:
+     [{ key, label, income, expense, partial }] }. `ticks` are the axis labels:
+     every slot, or the 1st of each month when a daily series runs long. `slots` is the full width of the period;
+     points stop at today (or the last dated-ahead transaction), so the current
+     period reads as unfinished instead of flat-lining. */
+  flowSeries(mode, offset, allTx, cumulative, now = new Date()) {
+    const { from, to } = this.range(mode, offset, allTx);
+    const at = iso => new Date(iso + 'T00:00:00');
+    const span = Math.round((at(to) - at(from)) / 86400000) + 1;
+    const unit = cumulative
+      ? (span > 400 ? 'month' : 'day')
+      : (mode === 'year' || (mode === 'all' && span > 62) ? 'month' : 'day');
+    const monthly = unit === 'month';
+    const keyOf = iso => monthly ? iso.slice(0, 7) : iso;
+    const fmt = monthly
+      ? (mode === 'all' ? { month: 'short', year: 'numeric' } : { month: 'short' })
+      : (mode === 'week' ? { weekday: 'short' } : { month: 'short', day: 'numeric' });
+
+    const todayKey = keyOf(this._ymd(now));
+    let lastKey = todayKey;
+    const sums = {};
+    this.filter(allTx, from, to).forEach(t => {
+      if (t.type !== 'income' && t.type !== 'expense') return;
+      const k = keyOf(t.date);
+      if (!sums[k]) sums[k] = { income: 0, expense: 0 };
+      sums[k][t.type] += t.amount;
+      if (k > lastKey) lastKey = k;
+    });
+
+    const points = [], ticks = [];
+    let slots = 0, income = 0, expense = 0;
+    const d = at(monthly ? from.slice(0, 7) + '-01' : from);
+    while (this._ymd(d) <= to) {
+      const key = keyOf(this._ymd(d));
+      const label = d.toLocaleDateString('en-US', fmt);
+      if (monthly || span <= 62) ticks.push({ i: slots, label });
+      else if (d.getDate() === 1) ticks.push({ i: slots, label: d.toLocaleDateString('en-US', { month: 'short' }) });
+      slots++;
+      if (key <= lastKey) {
+        const v = sums[key] || { income: 0, expense: 0 };
+        income  = v.income  + (cumulative ? income  : 0);
+        expense = v.expense + (cumulative ? expense : 0);
+        points.push({ key, label, income, expense, partial: monthly && key === todayKey });
+      }
+      if (monthly) d.setMonth(d.getMonth() + 1);
+      else d.setDate(d.getDate() + 1);
+    }
+    return { unit, slots, ticks, points };
+  },
 };
 
 /* Export for Node-based unit tests. Harmless in the browser, where there is

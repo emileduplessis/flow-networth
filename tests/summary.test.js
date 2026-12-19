@@ -247,3 +247,40 @@ test('scopeToAccount', () => {
   });
   assert.equal(txns[2].type, 'transfer', 'input is not mutated');
 });
+
+test('PeriodEngine.flowSeries', async (t) => {
+  const { PeriodEngine } = require('../scripts/engine/summary.js');
+  const now = new Date();
+  const y = now.getFullYear();
+  const tx = (type, amount, date) => ({ type, amount, date });
+
+  await t.test('running totals end on the period totals and ignore transfers', () => {
+    const txns = [tx('income', 100, `${y - 1}-01-05`), tx('expense', 30, `${y - 1}-06-10`),
+      tx('income', 50, `${y - 1}-12-31`), tx('transfer', 999, `${y - 1}-03-01`), tx('income', 7, `${y - 2}-12-31`)];
+    const s = PeriodEngine.flowSeries('year', -1, txns, true);
+    assert.equal(s.unit, 'day');
+    assert.equal(s.points.length, s.slots);
+    assert.equal(s.ticks.length, 12, 'one axis label per month, not per day');
+    assert.equal(s.ticks[1].i, 31);
+    assert.equal(s.points.at(-1).income, 150);
+    assert.equal(s.points.at(-1).expense, 30);
+    const m = PeriodEngine.flowSeries('year', -1, txns, false);
+    assert.deepEqual(m.points.map(p => p.income), [100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 50]);
+  });
+
+  await t.test('the current year stops at this month but keeps the full axis', () => {
+    const s = PeriodEngine.flowSeries('year', 0, [], false);
+    assert.equal(s.slots, 12);
+    assert.equal(s.ticks.length, 12);
+    assert.equal(s.points.length, now.getMonth() + 1);
+    assert.equal(s.points.at(-1).partial, true);
+  });
+
+  await t.test('long all-time history switches to monthly points', () => {
+    const s = PeriodEngine.flowSeries('all', 0, [tx('income', 10, `${y - 3}-02-20`)], true);
+    assert.equal(s.unit, 'month');
+    assert.equal(s.points[0].income, 10);
+    assert.equal(s.points.at(-1).income, 10);
+    assert.equal(s.points.length, s.slots);
+  });
+});

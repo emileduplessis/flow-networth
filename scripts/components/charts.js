@@ -297,6 +297,181 @@ const Charts = {
     }
   },
 
+  _income()  { return this._isLight() ? '#00875d' : '#00d18f'; },
+  _expense() { return this._isLight() ? '#bf2850' : '#ff5c7a'; },
+
+  /* ── FLOW CHART ──────────────────────────────────────────────
+     Income and spending lines from PeriodEngine.flowSeries. With `shade`,
+     the gap between them is tinted by whichever is ahead, i.e. what was kept
+     or overspent. Lines are named at their ends: green/red alone isn't
+     readable for colour-blind users. */
+  drawFlowChart(canvasId, series, { shade = false } = {}, _redraw) {
+    if (!_redraw) {
+      const r = this._setup(canvasId);
+      if (!r) return;
+      this._state[canvasId] = { type: 'flow', data: series, hoverIdx: -1, animT: 1,
+        _ctx: r.ctx, _w: r.w, _h: r.h, _canvas: r.canvas };
+    }
+    const s = this._state[canvasId];
+    if (!s || !s._ctx) return;
+    const { ctx, w, h } = this._clear(s);
+    const { points, slots, ticks } = series;
+    if (!points.length) return;
+    const redraw = () => this.drawFlowChart(canvasId, series, { shade }, true);
+
+    const last  = points.length - 1;
+    const reach = slots > 1 ? last / (slots - 1) : 0;
+    /* room for the line names only when the lines get near the right edge */
+    const pad = { top: 16, right: reach > 0.8 ? 70 : 18, bottom: 32, left: 56 };
+    const cw = w - pad.left - pad.right, ch = h - pad.top - pad.bottom;
+
+    /* zero-based axis with round ticks */
+    const max  = Math.max(1, ...points.map(p => Math.max(p.income, p.expense)));
+    const mag  = Math.pow(10, Math.floor(Math.log10(max / 4)));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v * 4 >= max);
+    const top  = step * Math.ceil(max / step);
+    const toX = i => pad.left + (slots > 1 ? i / (slots - 1) : 0.5) * cw;
+    const toY = v => pad.top + ch - (v / top) * ch;
+
+    ctx.font = '11px "Inter", sans-serif';
+    ctx.lineWidth = 1;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = this._gridColor();
+    ctx.fillStyle = this._textColor();
+    for (let v = 0; v <= top + step / 2; v += step) {
+      ctx.beginPath(); ctx.moveTo(pad.left, toY(v)); ctx.lineTo(pad.left + cw, toY(v)); ctx.stroke();
+      ctx.fillText(this._fmt(v), pad.left - 8, toY(v));
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    const widest = Math.max(0, ...ticks.map(t => ctx.measureText(t.label).width));
+    const every  = Math.max(1, Math.ceil((ticks.length * (widest + 18)) / Math.max(cw, 1)));
+    for (let n = 0; n < ticks.length; n += every) {
+      const { i, label } = ticks[n];
+      if (toX(i) + ctx.measureText(label).width / 2 <= w) ctx.fillText(label, toX(i), pad.top + ch + 12);
+    }
+
+    const lines = [
+      { key: 'income',  name: 'Income',   color: this._income() },
+      { key: 'expense', name: 'Spending', color: this._expense() },
+    ];
+
+    /* draw-in: clip lines + shading to the animated progress */
+    ctx.save();
+    if (s.animT < 1) { ctx.beginPath(); ctx.rect(0, 0, pad.left + cw * reach * s.animT + 2, h); ctx.clip(); }
+
+    /* gap between the lines, split exactly where they cross */
+    if (shade) {
+      const quad = (x0, i0, e0, x1, i1, e1, ahead) => {
+        ctx.beginPath();
+        ctx.moveTo(x0, toY(i0)); ctx.lineTo(x1, toY(i1));
+        ctx.lineTo(x1, toY(e1)); ctx.lineTo(x0, toY(e0));
+        ctx.closePath();
+        ctx.fillStyle = ahead ? this._income() : this._expense();
+        ctx.fill();
+      };
+      ctx.globalAlpha = 0.13;
+      for (let i = 0; i < last; i++) {
+        const a = points[i], b = points[i + 1];
+        const da = a.income - a.expense, db = b.income - b.expense;
+        if (da * db < 0) {
+          const t = da / (da - db);
+          const x = toX(i + t), v = a.income + (b.income - a.income) * t;
+          quad(toX(i), a.income, a.expense, x, v, v, da > 0);
+          quad(x, v, v, toX(i + 1), b.income, b.expense, db > 0);
+        } else {
+          quad(toX(i), a.income, a.expense, toX(i + 1), b.income, b.expense, da + db >= 0);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    lines.forEach(l => {
+      ctx.beginPath();
+      points.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](toX(i), toY(p[l.key])));
+      ctx.strokeStyle = l.color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    const dot = (x, y, r, color) => {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = color; ctx.fill();
+      ctx.strokeStyle = this._surface(); ctx.lineWidth = 2; ctx.stroke();
+    };
+    const hi = s.animT < 1 ? -1 : s.hoverIdx;
+
+    if (s.animT >= 1 && hi < 0) {
+      /* end dots + names, pushed apart when the lines finish close together */
+      const ends = lines.map(l => ({ ...l, y: toY(points[last][l.key]) })).sort((a, b) => a.y - b.y);
+      ends.forEach(e => dot(toX(last), e.y, 4, e.color));
+      const gap = 14 - (ends[1].y - ends[0].y);
+      if (gap > 0) { ends[0].y -= gap / 2; ends[1].y += gap / 2; }
+      const over = ends[1].y - (pad.top + ch - 6);
+      if (over > 0) { ends[1].y -= over; ends[0].y = Math.min(ends[0].y, ends[1].y - 14); }
+      ctx.font = '600 11px "Inter", sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = this._textStrong();
+      ends.forEach(e => ctx.fillText(e.name, toX(last) + 10, e.y));
+    }
+
+    if (hi >= 0 && hi <= last) {
+      const p = points[hi], x = toX(hi);
+      ctx.strokeStyle = this._mono(0.25); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + ch); ctx.stroke();
+      lines.forEach(l => dot(x, toY(p[l.key]), 5, l.color));
+
+      const net = p.income - p.expense;
+      const rows = [
+        ['Income', this._fmtFull(p.income), this._income()],
+        ['Spending', this._fmtFull(p.expense), this._expense()],
+        ['Net', (net > 0 ? '+' : '') + this._fmtFull(net), null],
+      ];
+      const title = p.label + (p.partial ? ' · so far' : '');
+      ctx.font = 'bold 12px "Inter", sans-serif';
+      const bw = Math.max(...rows.map(r => ctx.measureText(r[1]).width)) + 100, bh = 88;
+      let bx = x + 14;
+      if (bx + bw > w - 4) bx = x - bw - 14;
+      bx = Math.max(4, Math.min(bx, w - bw - 4));
+      const by = pad.top + 2;
+      ctx.fillStyle = this._tooltipBg();
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = this._tooltipBorder(); ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, bh);
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      ctx.font = '11px "Inter", sans-serif'; ctx.fillStyle = this._textLight();
+      ctx.fillText(title, bx + 12, by + 15);
+      rows.forEach(([name, val, color], i) => {
+        const y = by + 35 + i * 18;
+        if (color) { ctx.fillStyle = color; ctx.fillRect(bx + 12, y - 1, 10, 2); }
+        ctx.textAlign = 'left'; ctx.font = '11px "Inter", sans-serif'; ctx.fillStyle = this._textLight();
+        ctx.fillText(name, bx + 28, y);
+        ctx.textAlign = 'right'; ctx.font = 'bold 12px "Inter", sans-serif'; ctx.fillStyle = this._textStrong();
+        ctx.fillText(val, bx + bw - 12, y);
+      });
+    }
+
+    if (_redraw) return;
+    if (!this._reducedMotion() && last > 0 && !document.hidden) {
+      s.animT = 0;
+      const t0 = performance.now();
+      const tick = now => {
+        if (this._state[canvasId] !== s) return;   /* superseded by a newer draw */
+        const t = Math.max(0, Math.min((now - t0) / 700, 1));
+        s.animT = t >= 1 ? 1 : 1 - Math.pow(1 - t, 3);
+        redraw();
+        if (t < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }
+    const canvas = s._canvas;
+    canvas.style.cursor = 'crosshair';
+    canvas.onmousemove = e => {
+      const mx = e.clientX - canvas.getBoundingClientRect().left;
+      const i = slots > 1 ? Math.round(((mx - pad.left) / cw) * (slots - 1)) : 0;
+      const idx = Math.max(0, Math.min(i, last));
+      if (s.hoverIdx !== idx) { s.hoverIdx = idx; redraw(); }
+    };
+    canvas.onmouseleave = () => { if (s.hoverIdx !== -1) { s.hoverIdx = -1; redraw(); } };
+  },
+
   /* ── DONUT CHART ─────────────────────────────────────────── */
   drawDonutChart(canvasId, slices, _redraw, centerLabel) {
     if (!_redraw) {
@@ -330,7 +505,7 @@ const Charts = {
       ctx.moveTo(cx, cy);
       ctx.arc(cx, cy, r2, angle, angle + sweep);
       ctx.closePath();
-      ctx.fillStyle = this.COLORS[i % this.COLORS.length];
+      ctx.fillStyle = sl.color || this.COLORS[i % this.COLORS.length];
       ctx.fill();
       ctx.strokeStyle = this._surface(); ctx.lineWidth = 2; ctx.stroke();
 
@@ -354,7 +529,10 @@ const Charts = {
       ctx.fillStyle = this._textLight();
       ctx.font = '11px "Inter", sans-serif';
       ctx.textBaseline = 'top';
-      ctx.fillText(`${pct}% · ${sl.label}`, cx, cy + 6);
+      /* keep long names inside the hole */
+      let name = sl.label;
+      while (name.length > 1 && ctx.measureText(`${pct}% · ${name}`).width > innerR * 1.7) name = name.slice(0, -1);
+      ctx.fillText(`${pct}% · ${name}${name === sl.label ? '' : '…'}`, cx, cy + 6);
     } else {
       ctx.fillStyle = this._textColor();
       ctx.font = '11px "Inter", sans-serif';
