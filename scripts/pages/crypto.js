@@ -61,6 +61,13 @@ function fmtUnit(v) {
   return `${v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec })} ${CHAINS[_unit].symbol}`;
 }
 
+/* shorter labels for the chart's scale: whole amounts are precise enough */
+function fmtAxis(v) {
+  return _unit === 'fiat'
+    ? (Math.abs(v) >= 100 ? formatCurrency(v).replace(/\.\d\d$/, '') : formatCurrency(v))
+    : v.toLocaleString('en-US', { maximumSignificantDigits: 4 });
+}
+
 /* Portfolio value across the range: today's coins at each past price. Returns
    null until every coin involved has history, rather than drawing a guess. */
 function portfolioSeries() {
@@ -117,12 +124,9 @@ function sparkSVG(values, color) {
 
 function renderHero({ quiet = false } = {}) {
   const series = portfolioSeries();
-  const page = $('cryptoPage');
   const h = holdings();
   const value = c => (h[c] || 0) * (priceOf(c) || 0);
   const held  = Object.keys(h).filter(c => h[c] > 0).sort((a, b) => value(b) - value(a));
-  const lead  = held[0] || 'btc';
-  page.style.setProperty('--coin', coinColor(lead));
 
   $('cryptoTotal').textContent = fmtUnit(inUnit(_snap.total)) + (_snap.anyMissing ? ' +' : '');
 
@@ -140,7 +144,7 @@ function renderHero({ quiet = false } = {}) {
     empty.hidden = true;
     $('cxChart').setAttribute('aria-label',
       `Portfolio value over the past ${RANGE_NOUN[_range]}, from ${fmtUnit(first)} to ${fmtUnit(last)}`);
-    Charts.drawAreaChart('cxChart', series, { color: coinColor(lead), format: fmtUnit, quiet });
+    Charts.drawAreaChart('cxChart', series, { format: fmtUnit, axis: fmtAxis, quiet });
   } else {
     Charts.clear('cxChart');
     empty.hidden = false;

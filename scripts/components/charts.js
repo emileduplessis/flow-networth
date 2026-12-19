@@ -480,11 +480,11 @@ const Charts = {
   },
 
   /* ── AREA CHART ──────────────────────────────────────────────
-     One value over time, edge to edge, with its scale written inside the plot.
+     One value over time, styled like the Projected balance chart.
      points: [{ label, tick, value, parts: [{ name, color, value }] }]. The
      tooltip lists `parts` when there is more than one. `quiet` skips the
      draw-in animation. */
-  drawAreaChart(canvasId, points, { color, format = v => this._fmt(v), quiet = false } = {}, _redraw) {
+  drawAreaChart(canvasId, points, { format = v => this._fmt(v), axis = format, quiet = false } = {}, _redraw) {
     if (!_redraw) {
       const r = this._setup(canvasId);
       if (!r) return;
@@ -494,25 +494,40 @@ const Charts = {
     const s = this._state[canvasId];
     if (!s || points.length < 2) return;
     const { ctx, w, h } = this._clear(s);
-    const redraw = () => this.drawAreaChart(canvasId, points, { color, format }, true);
+    const redraw = () => this.drawAreaChart(canvasId, points, { format, axis }, true);
 
     const last = points.length - 1;
     const vals = points.map(p => p.value);
     const min = Math.min(...vals), max = Math.max(...vals);
     const span = (max - min) || Math.abs(max) * 0.02 || 1;
-    const top = 26, bottom = 30, right = 8;
-    const ch = h - top - bottom;
-    const toX = i => (i / last) * (w - right);
-    const toY = v => top + ch - ((v - min + span * 0.06) / (span * 1.12)) * ch;
+    const lo = Math.max(min >= 0 ? 0 : -Infinity, min - span * 0.12);
+    const range = max + span * 0.12 - lo;
+    const pad = { top: 16, right: 20, bottom: 32, left: 72 };
+    const cw = w - pad.left - pad.right, ch = h - pad.top - pad.bottom;
+    const base = pad.top + ch;
+    const toX = i => pad.left + (i / last) * cw;
+    const toY = v => base - ((v - lo) / range) * ch;
+    const color = this._lineColor();
+
+    /* grid + scale */
+    ctx.font = '11px "Inter", sans-serif';
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = this._gridColor(); ctx.lineWidth = 1;
+    ctx.fillStyle = this._textColor();
+    for (let g = 0; g <= 4; g++) {
+      const v = lo + (g / 4) * range, y = toY(v);
+      ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + cw, y); ctx.stroke();
+      ctx.fillText(axis(v), pad.left - 8, y);
+    }
 
     ctx.save();
-    if (s.animT < 1) { ctx.beginPath(); ctx.rect(0, 0, w * s.animT, h); ctx.clip(); }
+    if (s.animT < 1) { ctx.beginPath(); ctx.rect(0, 0, pad.left + cw * s.animT, h); ctx.clip(); }
     const trace = () => points.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](toX(i), toY(p.value)));
-    const grad = ctx.createLinearGradient(0, top, 0, top + ch);
-    grad.addColorStop(0, color + '40');
-    grad.addColorStop(1, color + '00');
+    const grad = ctx.createLinearGradient(0, pad.top, 0, base);
+    grad.addColorStop(0, this._mono(0.13));
+    grad.addColorStop(1, this._mono(0));
     ctx.beginPath(); trace();
-    ctx.lineTo(toX(last), h - bottom); ctx.lineTo(0, h - bottom); ctx.closePath();
+    ctx.lineTo(toX(last), base); ctx.lineTo(toX(0), base); ctx.closePath();
     ctx.fillStyle = grad; ctx.fill();
     ctx.beginPath(); trace();
     ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
@@ -522,7 +537,7 @@ const Charts = {
     ctx.font = '11px "Inter", sans-serif';
     ctx.fillStyle = this._textColor();
     ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'center';
-    const n = Math.max(2, Math.min(7, Math.floor(w / 110)));
+    const n = Math.max(2, Math.min(7, Math.floor(cw / 90)));
     let prev = '';
     for (let k = 0; k < n; k++) {
       const i = Math.round(((k + 0.5) / n) * last);
@@ -536,19 +551,13 @@ const Charts = {
       ctx.fillStyle = color; ctx.fill();
       ctx.strokeStyle = this._surface(); ctx.lineWidth = 2; ctx.stroke();
     };
-    if (hi < 0 && s.animT >= 1) {
-      dot(toX(last), toY(vals[last]), 4);
-      /* name the high and low where they happen */
-      ctx.fillStyle = this._textLight();
-      [[max, -10], [min, 16]].forEach(([v, dy]) => {
-        const i = vals.indexOf(v), text = format(v), half = ctx.measureText(text).width / 2;
-        ctx.fillText(text, Math.max(half + 4, Math.min(toX(i), w - half - 4)), toY(v) + dy);
-      });
-    }
+    if (hi < 0 && s.animT >= 1) dot(toX(last), toY(vals[last]), 4);
     if (hi >= 0) {
       const p = points[hi], x = toX(hi);
       ctx.strokeStyle = this._mono(0.25); ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h - bottom); ctx.stroke();
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, base); ctx.stroke();
+      ctx.setLineDash([]);
       dot(x, toY(p.value), 5);
       const rows = p.parts?.length > 1 ? p.parts : [];
       ctx.font = 'bold 13px "Inter", sans-serif';
@@ -592,7 +601,7 @@ const Charts = {
     const canvas = s._canvas;
     canvas.style.cursor = 'crosshair';
     canvas.onmousemove = e => {
-      const i = Math.round(((e.clientX - canvas.getBoundingClientRect().left) / (w - right)) * last);
+      const i = Math.round(((e.clientX - canvas.getBoundingClientRect().left - pad.left) / cw) * last);
       const idx = Math.max(0, Math.min(i, last));
       if (s.hoverIdx !== idx) { s.hoverIdx = idx; redraw(); }
     };

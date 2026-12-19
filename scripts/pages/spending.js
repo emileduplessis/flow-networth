@@ -5,7 +5,6 @@
    Pages through Week / Month / Year / All-time ranges via PeriodEngine.
    ============================================================ */
 
-const RANGE_KEY = 'pf_spend_range';
 const VIEW_KEY  = 'pf_flow_view';
 
 let period = { mode: 'month', offset: 0 };   /* mode ∈ week|month|year|all */
@@ -23,8 +22,6 @@ const CAT_COLORS = {
 };
 
 try {
-  const saved = localStorage.getItem(RANGE_KEY);
-  if (saved && PeriodEngine.MODES.includes(saved)) period.mode = saved;
   if (localStorage.getItem(VIEW_KEY) === 'each') view = 'each';
 } catch (_) {}
 
@@ -240,7 +237,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (btn.dataset.range === period.mode) return;
       period.mode = btn.dataset.range;
       period.offset = 0;
-      try { localStorage.setItem(RANGE_KEY, period.mode); } catch (_) {}
       renderSpending().catch(console.error);
     });
   });
