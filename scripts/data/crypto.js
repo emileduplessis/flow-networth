@@ -198,6 +198,20 @@ const CryptoBalances = {
   _saveChartCache() {
     try { localStorage.setItem(this._chartCacheKey, JSON.stringify(this._chartCache)); } catch (_) {}
   },
+  /* Best price history already on hand for a span of `days`, without any
+     network: the narrowest cached range that covers it, however old. Returns
+     { charts, rangeDays }; charts is {} when nothing is cached. */
+  cachedChart(days) {
+    const cur = (localStorage.getItem('pf_currency') || 'CAD').toLowerCase();
+    const cache = this._loadChartCache();
+    for (const r of this.RANGES) {
+      const data = cache[r.key + ':' + cur]?.data;
+      if (r.days >= days && data && Object.values(data).some(c => c.spark?.length)) {
+        return { charts: data, rangeDays: r.days };
+      }
+    }
+    return { charts: {}, rangeDays: days };
+  },
   async chartFor(rangeKey) {
     const range = this.RANGES.find(r => r.key === rangeKey) || this.RANGES[0];
     let cur = (localStorage.getItem('pf_currency') || 'CAD').toLowerCase();

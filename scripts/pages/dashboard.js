@@ -127,7 +127,7 @@ async function initDashboard() {
      own when the mode, account or period changes (or once the crypto snapshot
      arrives). It reads the latest data from here. */
   _lastDashData = { allTx, accounts, subs };
-  await renderBalanceChart();
+  renderBalanceChart().catch(console.error);   /* don't hold up the panels below */
 
   /* Overview — income/expense buckets for the selected range */
   await renderMonthlyChart(allTx);
@@ -243,11 +243,7 @@ function cryptoValueOnDate(dateStr, holdings, charts, rangeDays, currentFiat) {
 }
 
 /* add crypto to each historical point; today's is the live snapshot total */
-async function addCryptoHistory(points, chartDays, snap) {
-  const rangeKey  = pickCryptoRangeKey(chartDays);
-  const rangeDays = CryptoBalances.RANGES.find(r => r.key === rangeKey).days;
-  let charts = {};
-  try { charts = await CryptoBalances.chartFor(rangeKey); } catch (_) {}
+function addCryptoHistory(points, snap, { charts, rangeDays }) {
   const holdings = holdingsByChain(snap);
   const currentFiat = {};
   snap.items.forEach(it => {
@@ -284,11 +280,12 @@ async function renderBalanceChart() {
   const tx     = account ? SummaryEngine.scopeToAccount(allTx, account.id) : allTx;
   const accts  = account ? [account] : accounts;
   const bills  = account ? (subs || []).filter(s => s.accountId === account.id) : subs;
-  let points = SummaryEngine.getBalanceOverTime(tx, accts, days);
-  if (snap) {
-    points = await addCryptoHistory(points, days, snap);
-    if (seq !== _balanceDrawSeq) return;
-  }
+  const cashPoints = SummaryEngine.getBalanceOverTime(tx, accts, days);
+  /* draw at once with prices already on hand — the price service can take
+     many seconds — then refine below */
+  const points = snap
+    ? addCryptoHistory(cashPoints, snap, CryptoBalances.cachedChart(days))
+    : cashPoints;
 
   if (note) note.hidden = !snap;
   /* crypto joins the forecast as a balance that never moves */
@@ -298,6 +295,12 @@ async function renderBalanceChart() {
     bills,
     { days, historyStart: firstTxDate(allTx) });
   Charts.drawLineChart('balanceCanvas', points, false, projection);
+
+  if (!snap) return;
+  try { await CryptoBalances.chartFor(pickCryptoRangeKey(days)); } catch (_) { return; }
+  if (seq !== _balanceDrawSeq) return;   /* the user has moved on */
+  Charts.updateLineChart('balanceCanvas',
+    addCryptoHistory(cashPoints, snap, CryptoBalances.cachedChart(days)));
 }
 
 /* Net-worth milestone celebration removed (2026-07) — no achievement pop-ups. */

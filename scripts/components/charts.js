@@ -79,6 +79,15 @@ const Charts = {
     catch { return `$${Math.abs(val).toFixed(2)}`; }
   },
 
+  /* Swap a drawn line chart's historical points in place: no new draw-in
+     animation, and one already running carries on with the new data. */
+  updateLineChart(canvasId, points) {
+    const s = this._state[canvasId];
+    if (!s || s.type !== 'line') return;
+    s.data = points;
+    this.drawLineChart(canvasId, points, true);
+  },
+
   /* ── LINE CHART ──────────────────────────────────────────────
      Optional `projection`: an array of forecast points appended after the
      historical series, drawn as a dashed line with a shaded ±band and a
@@ -262,7 +271,7 @@ const Charts = {
           if (this._state[canvasId] !== s) return; /* superseded by a newer draw */
           s.animT = Math.min((now - t0) / dur, 1);
           s.animT = s.animT >= 1 ? 1 : easeOut(s.animT);
-          this.drawLineChart(canvasId, points, true);
+          this.drawLineChart(canvasId, s.data, true);
           if (s.animT < 1) requestAnimationFrame(step);
         };
         requestAnimationFrame(step);
@@ -279,11 +288,11 @@ const Charts = {
         });
         if (s.hoverIdx !== closest) {
           s.hoverIdx = closest;
-          this.drawLineChart(canvasId, points, true);
+          this.drawLineChart(canvasId, s.data, true);
         }
       };
       canvas.onmouseleave = () => {
-        if (s.hoverIdx !== -1) { s.hoverIdx = -1; this.drawLineChart(canvasId, points, true); }
+        if (s.hoverIdx !== -1) { s.hoverIdx = -1; this.drawLineChart(canvasId, s.data, true); }
       };
     }
   },

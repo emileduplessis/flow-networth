@@ -204,11 +204,11 @@
             <div class="term__head">
               <span class="term__title">Projected balance</span>
               <div class="balance-head-controls">
+                <select class="select--sm balance-account" id="balanceAccountSelect" aria-label="Account to show" hidden></select>
                 <div class="seg-toggle balance-mode" id="balanceModeToggle" role="group" aria-label="Balance shown" hidden>
                   <button type="button" class="seg-btn active" data-mode="networth" aria-pressed="true">Net worth</button>
                   <button type="button" class="seg-btn" data-mode="account" aria-pressed="false">Account</button>
                 </div>
-                <select class="select--sm balance-account" id="balanceAccountSelect" aria-label="Account to show" hidden></select>
                 <select class="select--sm" id="balanceChartRange" aria-label="Chart time range">
                   <option value="all" selected>All time</option>
                   <option value="365">1 Year</option>
