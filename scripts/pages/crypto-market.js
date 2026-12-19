@@ -18,7 +18,6 @@
   let chartSeq = 0;
   let edited = 'coin';       /* converter field the user typed in last */
   const daily = {};          /* coin → promise of 3 years of daily candles */
-  const shown = {};          /* coin → last price on screen, to flash changes */
 
   /* ---- formatting (USD in, display currency out) ---- */
   const home = (localStorage.getItem('pf_currency') || 'CAD').toUpperCase();   /* what the app shows money in */
@@ -56,31 +55,16 @@
   function paintRow(id) {
     const q = Market.quotes[id], row = document.querySelector(`.mk-row[data-coin="${id}"]`);
     if (!q || !row) return;
-    const cell = row.querySelector('[data-price]');
-    const text = price(q.price);
-    if (cell.textContent !== text) {
-      flash(cell, shown[id], q.price);
-      cell.textContent = text;
-    }
-    shown[id] = q.price;
+    row.querySelector('[data-price]').textContent = price(q.price);
     row.querySelector('[data-chg]').innerHTML = delta((q.price / q.open - 1) * 100);
-  }
-  function flash(node, before, after) {
-    if (before === undefined || before === after) return;
-    node.classList.remove('mk-up', 'mk-down');
-    void node.offsetWidth;                         /* restart the animation */
-    node.classList.add(after > before ? 'mk-up' : 'mk-down');
   }
 
   /* ---- selected coin ---- */
-  let bigBefore;
   function paintHead() {
     const c = coinOf(coin), q = Market.quotes[coin], now = priceNow(coin);
     el('mkBadge').textContent = c.symbol;
     el('mkName').textContent = c.label;
-    const big = el('mkPrice'), text = price(now);
-    if (big.textContent !== text) { flash(big, bigBefore, now); big.textContent = text; }
-    bigBefore = now;
+    el('mkPrice').textContent = price(now);
     const first = candles[0]?.o;
     el('mkChange').innerHTML = first && now
       ? `${delta((now / first - 1) * 100)} <span class="cx-hero__diff">past ${Market.RANGES[range].noun}</span>` : '';
@@ -256,7 +240,6 @@
       const id = e.target.closest('[data-coin]')?.dataset.coin;
       if (!id || id === coin) return;
       coin = id;
-      bigBefore = undefined;
       remember('pf_market_coin', id);
       loadChart();
     });

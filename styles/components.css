@@ -595,11 +595,7 @@ div.cf-cat:hover .cf-cat__name { text-decoration: none; }
 .mk-row__price { font-family: var(--font-display); font-size: 0.8125rem; font-weight: 600; letter-spacing: -0.03em; }
 .mk-row__chg { text-align: right; }
 .mk-row__chg .delta { font-size: 0.75rem; white-space: nowrap; }
-.mk-up { animation: mkUp 0.9s ease-out; }
-.mk-down { animation: mkDown 0.9s ease-out; }
-@keyframes mkUp { from { color: var(--color-income); } }
-@keyframes mkDown { from { color: var(--color-expense); } }
-@media (prefers-reduced-motion: reduce) { .mk-up, .mk-down, .mk-status::before { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .mk-status::before { animation: none !important; } }
 .mk-source { margin: 8px 0 0; font-size: 0.75rem; color: var(--color-text-muted); }
 @media (min-width: 1200px) { .mk { grid-template-columns: minmax(0, 1fr) 370px; } }
 
