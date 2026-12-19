@@ -655,16 +655,17 @@ body.dash-dragging { user-select: none; }
   min-height: 0;
   max-height: none;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-border) transparent;
 }
 @media (max-width: 768px) {
   /* single column: don't force the feed to grow */
   .dash-feed { flex: 0 1 auto; }
   .dash-feed .transaction-list { max-height: 392px; }
 }
-.dash-feed .transaction-list::-webkit-scrollbar { width: 4px; }
-.dash-feed .transaction-list::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 0; }
+/* Lists inside a padded panel: the scrollbar sits in the panel's margin, clear
+   of the amounts, instead of over the right edge of the content. */
+@media (hover: hover) and (pointer: fine) {
+  .dash-feed .transaction-list { margin-right: -12px; padding-right: 4px; }
+}
 
 /* ============================================================
    QUICK-LOG HOURS — fast shift logging in the right column
@@ -1108,7 +1109,10 @@ button.cf-cat .cf-cat__icon { color: var(--color-text-muted); }
   .cf-chart canvas { position: absolute; inset: 0; }
   .cf-cats, .cf-cats--few, .cf-cats--empty { display: flex; flex-direction: column; align-items: stretch; gap: 16px; flex: 1; min-height: 0; }
   .cf-cats__donut { flex: 0 0 180px; height: 180px; }
-  .cf-cats__list { flex: 1; min-height: 0; overflow-y: auto; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: start; scrollbar-width: thin; }
+  .cf-cats__list { flex: 1; min-height: 0; overflow-y: auto; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: start; }
   .cf-cat { padding: 4px 0; }
   .cf-cat__amt { min-width: 76px; }
+}
+@media (min-width: 1200px) and (hover: hover) and (pointer: fine) {
+  .cf-cats__list { scrollbar-gutter: stable; margin-right: -16px; padding-right: 6px; }
 }

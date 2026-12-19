@@ -78,6 +78,8 @@
   --chrome-bottom: rgba(0,0,0,.92);
   --mono-outline:        rgba(255,255,255,.22);
   --mono-outline-strong: rgba(255,255,255,.5);
+  --scroll-thumb:       #3d3d45;
+  --scroll-thumb-hover: #8a8a94;
 
   color-scheme: dark;
 }
@@ -134,6 +136,8 @@ html[data-theme="light"] {
   --chrome-bottom: rgba(255,255,255,.94);
   --mono-outline:        rgba(0,0,0,.25);
   --mono-outline-strong: rgba(0,0,0,.55);
+  --scroll-thumb:       #b4b4bd;
+  --scroll-thumb-hover: #696973;
 
   color-scheme: light;
 }
@@ -148,6 +152,24 @@ html[data-theme="light"] {
 [hidden] { display: none !important; }
 
 html { scroll-behavior: smooth; }
+
+/* --- Scrollbars ---
+   One thin square bar everywhere: a 4px thumb in a 10px gutter that thickens
+   and brightens on hover. Touch devices keep their own overlay bars. Don't set
+   scrollbar-width/-color on an element: Chromium then ignores these rules. */
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    min-height: 36px; min-width: 36px;
+    background: var(--scroll-thumb) padding-box; border: 3px solid transparent;
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); border-width: 2px; }
+  ::-webkit-scrollbar-thumb:active { background-color: var(--scroll-thumb-hover); }
+}
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+}
 
 body {
   font-family: var(--font-body);

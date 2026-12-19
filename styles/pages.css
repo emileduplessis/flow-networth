@@ -283,11 +283,8 @@
 .accounts-drawer {
   display: flex; gap: 10px; overflow-x: auto;
   padding: 12px 14px 14px; border-top: 1px solid var(--color-border);
-  scrollbar-width: thin; scrollbar-color: var(--color-border) transparent;
 }
 .accounts-drawer[hidden] { display: none; }   /* beat display:flex when collapsed */
-.accounts-drawer::-webkit-scrollbar { height: 4px; }
-.accounts-drawer::-webkit-scrollbar-thumb { background: var(--color-border); }
 
 .acc-card {
   flex: 0 0 auto; width: 156px;
@@ -359,7 +356,6 @@
 /* List panel — scrolls within the page */
 .tx-listpanel .tx-list-full {
   overflow-y: auto;
-  scrollbar-width: thin; scrollbar-color: var(--color-border) transparent;
   padding: 0 14px;
 }
 
@@ -377,8 +373,6 @@
   .tx-listpanel .term__body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .tx-listpanel .tx-list-full { flex: 1 1 auto; min-height: 440px; }
 }
-.tx-listpanel .tx-list-full::-webkit-scrollbar { width: 4px; }
-.tx-listpanel .tx-list-full::-webkit-scrollbar-thumb { background: var(--color-border); }
 
 /* --- Compact account rows --- */
 .acc-row {
@@ -1174,10 +1168,6 @@
 .hours-row--lists > * { min-height: 460px; max-height: 460px; }
 .hours-payouts .term__body,
 .hours-log .term__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-.hours-payouts .term__body::-webkit-scrollbar,
-.hours-log .term__body::-webkit-scrollbar { width: 4px; }
-.hours-payouts .term__body::-webkit-scrollbar-thumb,
-.hours-log .term__body::-webkit-scrollbar-thumb { background: var(--color-border); }
 
 /* ── Stat bar ────────────────────────────────────────────────── */
 .hours-statbar {
@@ -1641,7 +1631,6 @@
     display: flex; flex-direction: column; gap: 0; flex: 1 1 auto; min-height: 0;
     overflow-x: hidden; overflow-y: auto; padding: 0;
   }
-  .accounts-drawer::-webkit-scrollbar { width: 4px; height: auto; }
 
   /* account cards → rows: name + type on the left, balance on the right */
   .accounts-drawer .acc-card {

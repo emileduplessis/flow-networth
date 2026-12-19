@@ -25,6 +25,20 @@
   <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/styles/fonts.css" />
   <style>
+    /* same scrollbar as main.css, which this page does not load */
+    @media (hover: hover) and (pointer: fine) {
+      ::-webkit-scrollbar { width: 10px; height: 10px; }
+      ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+      ::-webkit-scrollbar-thumb {
+        min-height: 36px; min-width: 36px;
+        background: #3d3d45 padding-box; border: 3px solid transparent;
+      }
+      ::-webkit-scrollbar-thumb:hover { background-color: #8a8a94; border-width: 2px; }
+      ::-webkit-scrollbar-thumb:active { background-color: #8a8a94; }
+    }
+    @supports not selector(::-webkit-scrollbar) {
+      * { scrollbar-width: thin; scrollbar-color: #3d3d45 transparent; }
+    }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
