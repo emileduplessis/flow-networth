@@ -1085,6 +1085,8 @@ body.dash-dragging { user-select: none; }
 .cf-key--expense { background: var(--color-expense); }
 .cf-chart { height: 320px; }
 
+.cf-main { display: grid; gap: 12px; }
+
 .cf-cats { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 32px; align-items: start; }
 .cf-cats__donut { position: relative; height: 170px; }
 .cf-cats__donut canvas { display: block; width: 100%; height: 100%; }
@@ -1117,4 +1119,17 @@ button.cf-cat .cf-cat__icon { color: var(--color-text-muted); }
   .cf-head .cf-view .seg-btn { flex: 1; }
   .cf-chart { height: 240px; }
   .cf-cats { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
+/* Wide: categories sit right of the chart. Both panels share one fixed height,
+   so they always line up; an expanded category list scrolls inside its panel. */
+@media (min-width: 1200px) {
+  .cf-main { grid-template-columns: minmax(0, 1fr) 350px; grid-template-rows: 610px; }
+  .cf-panel { display: flex; flex-direction: column; min-height: 0; }
+  .cf-chart { flex: 1; height: auto; min-height: 0; }
+  .cf-chart canvas { position: absolute; inset: 0; }
+  .cf-cats, .cf-cats--few, .cf-cats--empty { display: flex; flex-direction: column; align-items: stretch; gap: 16px; flex: 1; min-height: 0; }
+  .cf-cats__donut { flex: 0 0 150px; height: 150px; }
+  .cf-cats__list { flex: 1; min-height: 0; overflow-y: auto; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: start; scrollbar-width: thin; }
+  .cf-cat { padding: 4px 0; }
+  .cf-cat__amt { min-width: 76px; }
 }

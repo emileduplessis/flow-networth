@@ -81,8 +81,9 @@
         </div>
       </div>
 
+      <div class="cf-main">
       <!-- Income vs spending over the period: the page's main view -->
-      <section class="card chart-card" aria-label="Income and spending">
+      <section class="card chart-card cf-panel" aria-label="Income and spending">
         <div class="cf-head">
           <div class="cf-stat">
             <div class="cf-stat__label"><span class="cf-key cf-key--income" aria-hidden="true"></span>Income</div>
@@ -121,7 +122,7 @@
 
       <!-- One category panel; the toggle swaps spending and income in place, so
            its shape never depends on how many categories each side has -->
-      <section class="card chart-card">
+      <section class="card chart-card cf-panel">
         <div class="card-header">
           <h2 class="card-title" id="catTitle">Categories</h2>
           <div class="seg-toggle cf-view" id="modeToggle" role="group" aria-label="Categories shown">
@@ -144,6 +145,7 @@
             </div>
         </div>
       </section>
+      </div>
 
     </main>
   </div>
