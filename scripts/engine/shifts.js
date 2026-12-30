@@ -65,14 +65,26 @@ const ShiftEngine = {
     return s.hours > 0 ? Math.round((s.pay / s.hours) * 100) / 100 : 0;
   },
 
+  /* True when a shift records nothing: no hours worked and no money earned.
+     Hours without a rate still count as work, so they are not empty. */
+  isEmpty(shift) {
+    const s = shift || {};
+    return this.hours(s) <= 0 && this.pay(s) <= 0;
+  },
+
   /* Days still waiting on pay: worked, but neither covered by a payout nor
      already logged as income. A shift counts as settled when its `paid` flag is
      set (the page derives that from payout coverage) OR it has a linked income
      entry (`txId`) — logging as income books the money, so it needs no separate
-     "mark as paid" step. Returns { count, hours, estimated } where estimated =
-     sum of pay() (hours × rate, or the flat amount, plus tips). */
+     "mark as paid" step. Empty shifts are left out: nothing is owed for them. */
+  unpaidShifts(shifts) {
+    return (shifts || []).filter(s => !s.paid && !s.txId && !this.isEmpty(s));
+  },
+
+  /* Totals over unpaidShifts(). Returns { count, hours, estimated } where
+     estimated = sum of pay() (hours × rate, or the flat amount, plus tips). */
   unpaidSummary(shifts) {
-    const list = (shifts || []).filter(s => !s.paid && !s.txId);
+    const list = this.unpaidShifts(shifts);
     const sum = fn => Math.round(list.reduce((acc, s) => acc + fn(s), 0) * 100) / 100;
     return { count: list.length, hours: sum(s => this.hours(s)), estimated: sum(s => this.pay(s)) };
   },

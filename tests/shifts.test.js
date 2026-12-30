@@ -120,6 +120,32 @@ test('unpaidSummary', async (t) => {
   });
 });
 
+test('empty shifts (no hours, no pay)', async (t) => {
+  const empty = { id: 'e', date: '2026-06-01', hours: 0, start: '', end: '', payMode: 'hourly', rate: 17, fixedPay: 0, tips: 0, txId: null };
+  await t.test('isEmpty: nothing worked and nothing earned', () => {
+    assert.equal(ShiftEngine.isEmpty(empty), true);
+    assert.equal(ShiftEngine.isEmpty({ ...empty, payMode: 'fixed' }), true);
+    assert.equal(ShiftEngine.isEmpty({}), true);
+  });
+  await t.test('isEmpty: hours without a rate, a flat amount, or tips alone all count', () => {
+    assert.equal(ShiftEngine.isEmpty({ ...empty, hours: 3, rate: 0 }), false);
+    assert.equal(ShiftEngine.isEmpty({ ...empty, start: '09:00', end: '12:00' }), false);
+    assert.equal(ShiftEngine.isEmpty({ ...empty, payMode: 'fixed', fixedPay: 20 }), false);
+    assert.equal(ShiftEngine.isEmpty({ ...empty, tips: 5 }), false);
+  });
+  await t.test('an empty day is not waiting on pay when every real day is settled', () => {
+    const shifts = [empty, { id: 'a', date: '2026-06-20', hours: 5, payMode: 'fixed', fixedPay: 90, txId: 'tx_1' }];
+    assert.deepEqual(ShiftEngine.unpaidSummary(shifts), { count: 0, hours: 0, estimated: 0 });
+    assert.deepEqual(ShiftEngine.unpaidShifts(shifts), []);
+  });
+  await t.test('real unpaid days are still counted, and are the ones a payout settles', () => {
+    const real   = { id: 'b', date: '2026-06-21', hours: 4, rate: 10 };
+    const noRate = { id: 'c', date: '2026-06-22', hours: 2, rate: 0 };
+    assert.deepEqual(ShiftEngine.unpaidShifts([empty, real, noRate]).map(s => s.id), ['b', 'c']);
+    assert.deepEqual(ShiftEngine.unpaidSummary([empty, real, noRate]), { count: 2, hours: 6, estimated: 40 });
+  });
+});
+
 test('settlePay (estimate vs actual)', async (t) => {
   await t.test('actual above estimate → positive bonus', () => {
     assert.deepEqual(ShiftEngine.settlePay(399.5, 410), { estimated: 399.5, actual: 410, bonus: 10.5 });

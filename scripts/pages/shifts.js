@@ -209,7 +209,7 @@ function renderUnpaid() {
 function openPaidModal() {
   const u = ShiftEngine.unpaidSummary(_shifts);
   if (u.count === 0) return;
-  _paidContext = { hours: u.hours, estimated: u.estimated, shiftIds: _shifts.filter(s => !s.paid && !s.txId).map(s => s.id) };
+  _paidContext = { hours: u.hours, estimated: u.estimated, shiftIds: ShiftEngine.unpaidShifts(_shifts).map(s => s.id) };
   document.getElementById('paidHours').textContent = fmtHours(u.hours);
   document.getElementById('paidEstimated').textContent = formatCurrency(u.estimated);
   const actual = document.getElementById('paidActual');
@@ -1007,13 +1007,23 @@ async function saveShift(e) {
   const data = readForm();
   if (!data.date) { showToast('Pick a day', 'error'); return; }
 
+  /* What the shift will be once saved: quick-logged hours aren't on this form,
+     so they come from the existing shift. */
+  const existing = editId ? _shifts.find(s => s.id === editId) : null;
+  const merged = { ...existing, ...data };
+  if (ShiftEngine.isEmpty(merged)) {
+    /* saved as is, it would sit in the list as a day waiting on $0 */
+    if (data.payMode === 'fixed') setFieldError('sFixed', 'Enter the amount you were paid');
+    else setFieldError('sStart', 'Enter start and end times, or choose Total paid');
+    return;
+  }
+
   const btn = document.getElementById('shiftSubmit');
   btn.disabled = true;
   try {
-    const pay = ShiftEngine.pay(data);
+    const pay = ShiftEngine.pay(merged);
     if (data.payMode === 'hourly' && data.rate > 0) ShiftStore.setDefaultRate(data.rate);
 
-    const existing = editId ? _shifts.find(s => s.id === editId) : null;
     let txId = existing ? existing.txId : null;
 
     if (logIncome && pay > 0) {
